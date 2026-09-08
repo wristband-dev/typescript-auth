@@ -1,0 +1,78 @@
+name: Test
+
+on:
+  push:
+    paths-ignore:
+      - 'README.md'
+      - 'LICENSE'
+    branches:
+      - main
+  pull_request:
+    paths-ignore:
+      - 'README.md'
+      - 'LICENSE'
+
+jobs:
+  test-node:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        node: [20.x, 22.x, 24.x]
+    name: Node.js ${{ matrix.node }} Test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+
+  test-deno:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    name: Deno Compatibility Test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v1
+        with:
+          deno-version: v1.x
+      - name: Build with Node.js
+        run: |
+          npm ci
+          npm run build
+      - name: Test Deno compatibility
+        run: |
+          cat > deno_test.ts << 'EOF'
+          import { createWristbandAuth } from "./dist/index.esm.js";
+
+          console.log('✅ Deno successfully imported the Wristband Auth SDK');
+
+          try {
+            const wristbandAuth = createWristbandAuth({
+              clientId: 'clientId',
+              clientSecret: 'clientSecret',
+              wristbandApplicationVanityDomain: 'auth.test.io',
+              autoConfigureEnabled: false,
+              loginUrl: 'https://app.test.io/auth/login',
+              redirectUri: 'https://app.test.io/auth/callback',
+            });
+
+            if (!wristbandAuth) {
+              throw new Error('createWristbandAuth returned null/undefined');
+            }
+
+            console.log('✅ Wristband Auth SDK instance created successfully in Deno');
+          } catch (error) {
+            console.error('❌ SDK instantiation failed:', error);
+            Deno.exit(1);
+          }
+          EOF
+
+          deno run deno_test.ts
