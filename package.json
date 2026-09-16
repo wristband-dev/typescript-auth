@@ -1,6 +1,6 @@
 {
   "name": "@wristband/typescript-auth",
-  "description": "A framework-agnostic TypeScript SDK for Wristband OAuth/OIDC authentication, token management, and SESSION+JWT authenticate.",
+  "description": "A framework-agnostic TypeScript SDK for Wristband OAuth/OIDC authentication, token management, and SESSION/JWT request authentication.",
   "author": "Wristband",
   "version": "0.1.0",
   "license": "MIT",
