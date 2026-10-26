@@ -438,6 +438,70 @@ describe('callback() [web only]', () => {
 });
 
 describe('callback() [node only]', () => {
+  describe('when the callback throws', () => {
+    async function nodeCallbackThatThrows(options: Parameters<typeof mockWristband>[0], callbackUrl: string) {
+      mockWristband();
+      const auth = createWristbandAuth(queryParamConfig());
+      const { callbackRequest, cookieName } = await loginForCallback(
+        auth,
+        'node',
+        { url: `${LOGIN_URL}?tenant_name=acme` },
+        callbackUrl
+      );
+      mockWristband(options);
+      const res = new MockNodeResponse();
+      const error: unknown = await auth
+        .callback(createNodeRequest(callbackRequest), res)
+        .then(() => undefined)
+        .catch((e: unknown) => e);
+      return { error, res, cookieName };
+    }
+
+    it.each([
+      [
+        'Wristband returns an error other than login_required',
+        {},
+        `${CALLBACK_URL}&error=access_denied`,
+        'access_denied',
+      ],
+      [
+        'the token exchange fails',
+        { token: { status: 401, body: { error: 'invalid_client' } } },
+        CALLBACK_URL,
+        'unexpected_error',
+      ],
+      [
+        'the userinfo request fails',
+        { userinfo: { status: 403, body: { error: 'forbidden' } } },
+        CALLBACK_URL,
+        undefined,
+      ],
+    ])(
+      'still clears the login state cookie and sets no-cache headers when %s',
+      async (_, options, callbackUrl, code) => {
+        const { error, res, cookieName } = await nodeCallbackThatThrows(options, callbackUrl);
+
+        expect(error).toBeInstanceOf(Error);
+        if (code) {
+          expect(error).toMatchObject({ code });
+        }
+        const [cleared] = res.getSetCookies().map(parseSetCookie);
+        expect(cleared).toMatchObject({ name: cookieName, value: '', attributes: { 'max-age': '0' } });
+        expect(res.getHeader('cache-control')).toBe('no-store');
+        expect(res.getHeader('pragma')).toBe('no-cache');
+      }
+    );
+
+    it('sets no-cache headers even when the error happens before the cookie is found', async () => {
+      mockWristband();
+      const auth = createWristbandAuth(queryParamConfig());
+      const res = new MockNodeResponse();
+      await expect(auth.callback(createNodeRequest({ url: CALLBACK_URL }), res)).rejects.toThrow(TypeError);
+      expect(res.getSetCookies()).toEqual([]);
+      expect(res.getHeader('cache-control')).toBe('no-store');
+    });
+  });
+
   it('returns redirectUrl but no response for redirect_required', async () => {
     mockWristband();
     const auth = createWristbandAuth(queryParamConfig());

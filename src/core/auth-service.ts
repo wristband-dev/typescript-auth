@@ -43,8 +43,8 @@ export interface AuthRedirect {
 
 /** @internal */
 export type CoreCallbackResult =
-  | { type: 'completed'; callbackData: CallbackData; setCookies: string[] }
-  | { type: 'redirect_required'; reason: CallbackFailureReason; redirectUrl: string; setCookies: string[] };
+  | { type: 'completed'; callbackData: CallbackData }
+  | { type: 'redirect_required'; reason: CallbackFailureReason; redirectUrl: string };
 
 function toTokenData(tokenResponse: TokenResponse, tokenExpirationBuffer: number): TokenData {
   const expiresIn = tokenResponse.expires_in - tokenExpirationBuffer;
@@ -139,7 +139,11 @@ export class AuthService {
     return { redirectUrl, setCookies };
   }
 
-  async callback(request: HttpRequest): Promise<CoreCallbackResult> {
+  /**
+   * @param setCookies - Receives the `Set-Cookie` value that clears the login state cookie as soon as the cookie is
+   *   found, so callers can still send it when this method throws.
+   */
+  async callback(request: HttpRequest, setCookies: string[] = []): Promise<CoreCallbackResult> {
     const applicationAuthorizationRequestsEnabled = await this.config.getApplicationAuthorizationRequestsEnabled();
     const loginUrl = await this.config.getLoginUrl();
     const rootDomain = await this.config.getTenantRootDomain();
@@ -181,21 +185,20 @@ export class AuthService {
       tenantLoginUrl.searchParams.set('tenant_custom_domain', tenantCustomDomain);
     }
 
-    // The login state cookie, if present, is cleared on every outcome.
+    // The login state cookie, if present, is cleared on every outcome, including errors thrown below.
     const loginStateCookie = findLoginStateCookie(request.getCookies(), paramState);
-    const setCookies = loginStateCookie
-      ? [
-          buildClearLoginStateCookie(
-            loginStateCookie.name,
-            this.getCookieSettings(applicationAuthorizationRequestsEnabled, rootDomain)
-          ),
-        ]
-      : [];
+    if (loginStateCookie) {
+      setCookies.push(
+        buildClearLoginStateCookie(
+          loginStateCookie.name,
+          this.getCookieSettings(applicationAuthorizationRequestsEnabled, rootDomain)
+        )
+      );
+    }
     const redirectRequired = (reason: CallbackFailureReason): CoreCallbackResult => ({
       type: 'redirect_required',
       reason,
       redirectUrl: tenantLoginUrl.toString(),
-      setCookies,
     });
 
     if (!loginStateCookie) {
@@ -242,7 +245,7 @@ export class AuthService {
       tenantName,
       userinfo,
     };
-    return { type: 'completed', callbackData, setCookies };
+    return { type: 'completed', callbackData };
   }
 
   async logout(request: HttpRequest, logoutConfig: LogoutConfig = {}): Promise<string> {

@@ -116,12 +116,19 @@ export class WristbandAuthImpl implements WristbandAuth {
   async callback(first: unknown, second: unknown): Promise<NodeCallbackResult | WebCallbackResult> {
     const args = parseArgs<RedirectUrlResolver>('callback', first, second, undefined);
 
+    const setCookies: string[] = [];
+
     if (args.platform === 'node') {
-      const result = await this.authService.callback(args.request);
-      writeNodeAuthHeaders(args.response, result.setCookies);
-      return result.type === 'completed'
-        ? { type: 'completed', callbackData: result.callbackData }
-        : { type: 'redirect_required', reason: result.reason, redirectUrl: result.redirectUrl };
+      // Like v5's Pages Router, the no-cache headers and the login state cookie deletion are written even when the
+      // callback throws, so a failed login doesn't leave a stale cookie behind.
+      try {
+        const result = await this.authService.callback(args.request, setCookies);
+        return result.type === 'completed'
+          ? { type: 'completed', callbackData: result.callbackData }
+          : { type: 'redirect_required', reason: result.reason, redirectUrl: result.redirectUrl };
+      } finally {
+        writeNodeAuthHeaders(args.response, setCookies);
+      }
     }
 
     const resolveRedirectUrl = args.option;
@@ -129,12 +136,12 @@ export class WristbandAuthImpl implements WristbandAuth {
       throw new TypeError('resolveRedirectUrl must be a function');
     }
 
-    const result = await this.authService.callback(args.request);
+    const result = await this.authService.callback(args.request, setCookies);
     if (result.type === 'redirect_required') {
       return {
         type: 'redirect_required',
         reason: result.reason,
-        response: createWebRedirectResponse(result.redirectUrl, result.setCookies),
+        response: createWebRedirectResponse(result.redirectUrl, setCookies),
       };
     }
 
@@ -145,10 +152,7 @@ export class WristbandAuthImpl implements WristbandAuth {
     return {
       type: 'completed',
       callbackData: result.callbackData,
-      response: createWebRedirectResponse(
-        toAbsoluteUrl(args.request, redirectUrl, this.trustProxyHeaders),
-        result.setCookies
-      ),
+      response: createWebRedirectResponse(toAbsoluteUrl(args.request, redirectUrl, this.trustProxyHeaders), setCookies),
     };
   }
 
