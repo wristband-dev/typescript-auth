@@ -94,10 +94,9 @@ describe.each(PLATFORMS)('v5 parity edge cases [%s]', (platform) => {
       expect(new URL(location).host).toBe(VANITY_DOMAIN);
     });
 
-    it('fails at login, not construction, when clientSecret is under 32 chars and no loginStateSecret is set', async () => {
-      const auth = createWristbandAuth(queryParamConfig({ clientSecret: 'short-secret' }));
-      await expect(runLogin(auth, platform, { url: `${LOGIN_URL}?tenant_name=acme` })).rejects.toThrow(
-        'Failed to encrypt the login state'
+    it('fails at construction when clientSecret is under 32 chars and no loginStateSecret is set (v5 fails at login)', () => {
+      expect(() => createWristbandAuth(queryParamConfig({ clientSecret: 'short-secret' }))).toThrow(
+        'The [loginStateSecret] config is required when the [clientSecret] is shorter than 32 characters.'
       );
     });
 

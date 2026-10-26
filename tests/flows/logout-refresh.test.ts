@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createWristbandAuth, WristbandError } from '../../src';
 import { queryParamConfig, subdomainConfig } from '../helpers/config';
-import { CLIENT_ID, fetchCallsTo, mockWristband, VANITY_DOMAIN } from '../helpers/mock-wristband';
+import {
+  CLIENT_ID,
+  CLIENT_SECRET,
+  fetchCallsTo,
+  mockWristband,
+  SDK_CONFIGURATION,
+  VANITY_DOMAIN,
+} from '../helpers/mock-wristband';
 import { PLATFORMS, runLogout } from '../helpers/platform';
 
 const APP_URL = 'https://app.example.com/auth/logout';
@@ -86,6 +93,28 @@ describe.each(PLATFORMS)('logout() [%s]', (platform) => {
       const auth = createWristbandAuth(subdomainConfig());
       const { location } = await runLogout(auth, platform, { url: 'https://app.example.com/auth/logout' });
       expect(location).toBe('https://app.example.com/auth/login');
+    });
+
+    it('falls through to the application login page when there is no fallback login URL', async () => {
+      mockWristband({
+        sdkConfiguration: {
+          status: 200,
+          body: {
+            ...SDK_CONFIGURATION,
+            loginUrl: 'https://{tenant_name}.app.example.com/auth/login',
+            redirectUri: 'https://{tenant_name}.app.example.com/auth/callback',
+            loginUrlTenantDomainSuffix: 'app.example.com',
+            fallbackLoginUrl: null,
+          },
+        },
+      });
+      const auth = createWristbandAuth({
+        clientId: CLIENT_ID,
+        clientSecret: CLIENT_SECRET,
+        wristbandApplicationVanityDomain: VANITY_DOMAIN,
+      });
+      const { location } = await runLogout(auth, platform, { url: 'https://app.example.com/auth/logout' });
+      expect(location).toBe(`https://${VANITY_DOMAIN}/login?client_id=${CLIENT_ID}`);
     });
 
     it('redirects to the application login page when app-level requests are disabled', async () => {

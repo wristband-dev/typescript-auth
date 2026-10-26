@@ -302,10 +302,14 @@ export class AuthService {
     if (logoutConfig.redirectUrl) {
       return logoutConfig.redirectUrl;
     }
-    // 6) App-level Login Endpoint, to start a new app-level authorization request
+    // 6) App-level Login Endpoint, to start a new app-level authorization request. Skipped when tenant subdomains are
+    //    in use and no fallback login URL is available.
     if (await this.config.getApplicationAuthorizationRequestsEnabled()) {
       const loginUrl = await this.config.getLoginUrl();
-      return TENANT_PLACEHOLDER_REGEX.test(loginUrl) ? await this.config.getFallbackLoginUrl() : loginUrl;
+      const appLoginUrl = TENANT_PLACEHOLDER_REGEX.test(loginUrl) ? await this.config.getFallbackLoginUrl() : loginUrl;
+      if (appLoginUrl) {
+        return appLoginUrl;
+      }
     }
     // 7) Custom or Wristband-hosted application-level login page
     return getAppLevelLoginUrl(vanityDomain, clientId, {

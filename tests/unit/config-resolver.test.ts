@@ -31,6 +31,16 @@ describe('ConfigResolver', () => {
       [{ clientSecret: '' }, 'The [clientSecret] config must have a value.'],
       [{ wristbandApplicationVanityDomain: '' }, 'The [wristbandApplicationVanityDomain] config must have a value.'],
       [{ loginStateSecret: 'short' }, 'The [loginStateSecret] config must have a value of at least 32 characters.'],
+      [
+        { clientSecret: 'short-client-secret' },
+        'The [loginStateSecret] config is required when the [clientSecret] is shorter than 32 characters.',
+      ],
+      [{ loginUrl: '/auth/login' }, 'The [loginUrl] must be an absolute http(s) URL.'],
+      [{ redirectUri: 'app.example.com/callback' }, 'The [redirectUri] must be an absolute http(s) URL.'],
+      [
+        { customApplicationLoginPageUrl: 'ftp://app.example.com/login' },
+        'The [customApplicationLoginPageUrl] must be an absolute http(s) URL.',
+      ],
       [{ tokenExpirationBuffer: -1 }, 'The [tokenExpirationBuffer] config must be greater than or equal to 0.'],
       [{ loginUrl: '' }, 'The [loginUrl] config must have a value when auto-configure is disabled.'],
       [{ redirectUri: ' ' }, 'The [redirectUri] config must have a value when auto-configure is disabled.'],
@@ -60,7 +70,25 @@ describe('ConfigResolver', () => {
       expect(() => createResolver(queryParamConfig(overrides))).toThrow(new TypeError(message));
     });
 
+    it('treats an empty loginStateSecret as unset and falls back to clientSecret, as in v5', () => {
+      expect(createResolver(queryParamConfig({ loginStateSecret: '' })).getLoginStateSecret()).toBe(CLIENT_SECRET);
+    });
+
+    it('accepts URLs with the {tenant_name} placeholder and a port', () => {
+      expect(() =>
+        createResolver(
+          queryParamConfig({
+            loginUrl: 'http://{tenant_name}.lvh.me:6001/auth/login',
+            redirectUri: 'http://{tenant_name}.lvh.me:6001/auth/callback',
+          })
+        )
+      ).not.toThrow();
+    });
+
     it('validates provided URLs when auto-configure is enabled', () => {
+      expect(() => createResolver(autoConfig({ loginUrl: '/auth/login' }))).toThrow(
+        'The [loginUrl] must be an absolute http(s) URL.'
+      );
       expect(() => createResolver(autoConfig({ loginUrl: 'https://x.{tenant_name}.example.com' }))).toThrow(TypeError);
       expect(() =>
         createResolver(
@@ -166,6 +194,14 @@ describe('ConfigResolver', () => {
 
     it.each([
       [{}, { loginUrl: '' }, 'SDK configuration response missing required field: loginUrl'],
+      [{}, { loginUrl: '/auth/login' }, 'The [loginUrl] must be an absolute http(s) URL.'],
+      [{}, { redirectUri: 'callback' }, 'The [redirectUri] must be an absolute http(s) URL.'],
+      [
+        {},
+        { customApplicationLoginPageUrl: '/discover' },
+        'The [customApplicationLoginPageUrl] must be an absolute http(s) URL.',
+      ],
+      [{}, { fallbackLoginUrl: 'login' }, 'The [fallbackLoginUrl] must be an absolute http(s) URL.'],
       [{}, { redirectUri: '' }, /The \[redirectUri\] could not be resolved/],
       [
         { loginUrl: 'https://{tenant_name}.example.com/login' },
