@@ -48,11 +48,13 @@ function mapRoles(roles: unknown): UserInfoRole[] | undefined {
   if (!Array.isArray(roles)) {
     return undefined;
   }
-  return roles.map((role: Record<string, unknown>) => ({
-    id: role.id as string,
-    name: role.name as string,
-    displayName: (role.display_name ?? role.displayName) as string,
-  }));
+  return roles
+    .filter((role): role is Record<string, unknown> => !!role && typeof role === 'object')
+    .map((role) => ({
+      id: role.id as string,
+      name: role.name as string,
+      displayName: (role.display_name ?? role.displayName) as string,
+    }));
 }
 
 function mapUserinfoClaims(userinfo: WristbandUserinfoResponse): UserInfo {

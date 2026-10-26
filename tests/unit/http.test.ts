@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseCookieHeader } from '../../src/http/cookies';
+import { parseTenantSubdomain } from '../../src/utils/request-url';
 import {
   fromNodeRequest,
   fromWebRequest,
@@ -80,5 +81,30 @@ describe('getRequestProtocol', () => {
   ])('uses X-Forwarded-Proto %j when it is http or https', (forwardedProto, expected) => {
     const request = fromWebRequest(new Request('http://a.com/', { headers: { 'x-forwarded-proto': forwardedProto } }));
     expect(getRequestProtocol(request)).toBe(expected);
+  });
+});
+
+describe('host resolution edge cases', () => {
+  it('uses the HTTP/2 :authority pseudo-header when there is no Host header', () => {
+    const request = fromNodeRequest({ url: '/', headers: { ':authority': 'acme.app.example.com' } });
+    expect(getRequestHost(request, false)).toBe('acme.app.example.com');
+  });
+
+  it('falls back to a localhost Web request URL', () => {
+    expect(getRequestHost(fromWebRequest(new Request('http://localhost:3000/cb')), false)).toBe('localhost:3000');
+  });
+
+  it('matches tenant subdomains case-insensitively', () => {
+    const request = fromNodeRequest({ url: '/', headers: { host: 'ACME.App.Example.COM:8080' } });
+    expect(parseTenantSubdomain(request, 'app.example.com', false)).toBe('acme');
+  });
+
+  it('stores cookies named like Object.prototype members', () => {
+    const cookies = parseCookieHeader('__proto__=a; constructor=b; toString=c');
+    expect(Object.entries(cookies)).toEqual([
+      ['__proto__', 'a'],
+      ['constructor', 'b'],
+      ['toString', 'c'],
+    ]);
   });
 });

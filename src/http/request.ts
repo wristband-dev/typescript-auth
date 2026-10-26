@@ -14,11 +14,11 @@ export interface HttpRequest {
   getCookies(): Record<string, string>;
   /** The protocol of the connection that reached this server, ignoring proxy headers. */
   getConnectionProtocol(): 'http' | 'https';
-  /** The request URL's host, used only when there is no `Host` header. */
+  /** The host to use when there is no `Host` header (HTTP/2 `:authority`, or the Web request URL's host). */
   getFallbackHost(): string;
 }
 
-// Only used to parse relative request URLs; the base never leaks into results.
+// Only used to parse the relative Node request URL; the base never leaks into results.
 const PLACEHOLDER_ORIGIN = 'http://localhost';
 
 /**
@@ -69,19 +69,24 @@ export function fromNodeRequest(request: NodeRequest): HttpRequest {
       const socket = (request as { socket?: { encrypted?: boolean } | null }).socket;
       return socket?.encrypted ? 'https' : 'http';
     },
-    getFallbackHost: () => '',
+    getFallbackHost: () => {
+      // HTTP/2 requests carry the host in the :authority pseudo-header instead of Host.
+      const authority = request.headers[':authority'];
+      return typeof authority === 'string' ? authority : '';
+    },
   };
 }
 
 /** @internal */
 export function fromWebRequest(request: Request): HttpRequest {
-  const url = new URL(request.url, PLACEHOLDER_ORIGIN);
+  // A Web Request's url is always absolute.
+  const url = new URL(request.url);
   return {
     getQueryParams: (name) => url.searchParams.getAll(name),
     getHeader: (name) => request.headers.get(name) ?? undefined,
     getCookies: () => parseCookieHeader(request.headers.get('cookie') ?? undefined),
     getConnectionProtocol: () => (url.protocol === 'https:' ? 'https' : 'http'),
-    getFallbackHost: () => (url.origin === PLACEHOLDER_ORIGIN ? '' : url.host),
+    getFallbackHost: () => url.host,
   };
 }
 

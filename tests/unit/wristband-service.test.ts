@@ -95,7 +95,7 @@ describe('WristbandService', () => {
             email_verified: false,
             phone_number: '+1',
             phone_number_verified: true,
-            roles: [{ id: 'r', name: 'n', displayName: 'Camel' }],
+            roles: [null, 'bad', { id: 'r', name: 'n', displayName: 'Camel' }],
             custom_claims: 'not-an-object',
           },
         },

@@ -13,7 +13,8 @@ export function parseTenantSubdomain(request: HttpRequest, rootDomain: string, t
   if (!host) {
     return '';
   }
-  const hostname = host.split(':')[0] ?? '';
+  // Hostnames are case-insensitive; the root domain is already lowercase because it was parsed with URL.
+  const hostname = (host.split(':')[0] ?? '').toLowerCase();
   const dotIndex = hostname.indexOf('.');
   return dotIndex > 0 && hostname.substring(dotIndex + 1) === rootDomain ? hostname.substring(0, dotIndex) : '';
 }

@@ -5,7 +5,8 @@
  * @internal
  */
 export function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
-  const cookies: Record<string, string> = {};
+  // No prototype, so cookie names like `__proto__` or `constructor` are stored as plain keys.
+  const cookies = Object.create(null) as Record<string, string>;
   if (!cookieHeader) {
     return cookies;
   }

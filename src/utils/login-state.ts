@@ -10,6 +10,10 @@ import {
   MAX_LOGIN_STATE_COOKIES,
 } from './constants';
 
+const MAX_SET_COOKIE_BYTES = 4096;
+const LOGIN_STATE_TOO_LARGE_MESSAGE =
+  'Login state cookie exceeds 4kB in size. Ensure your [customState] and [returnUrl] values are a reasonable size.';
+
 /** @internal */
 export function generateRandomString(byteLength: number): string {
   return Base64.urlEncode(crypto.getRandomValues(new Uint8Array(byteLength)));
@@ -35,10 +39,7 @@ export async function encryptLoginState(loginState: LoginState, secret: string):
     return await CookieCrypto.encrypt(loginState, secret);
   } catch (error) {
     if (error instanceof CryptoError && error.code === 'DATA_TOO_LARGE') {
-      throw new TypeError(
-        'Login state cookie exceeds 4kB in size. Ensure your [customState] and [returnUrl] values are a reasonable size.',
-        { cause: error }
-      );
+      throw new TypeError(LOGIN_STATE_TOO_LARGE_MESSAGE, { cause: error });
     }
     if (error instanceof CryptoError && error.message === 'Data must be JSON-serializable') {
       throw new TypeError('The [customState] value must be JSON-serializable.', { cause: error });
@@ -109,6 +110,12 @@ export function buildLoginStateCookies(
     ...settings,
     maxAge: LOGIN_STATE_COOKIE_MAX_AGE_SEC,
   });
+
+  // Browsers silently drop cookies over 4096 bytes (name, value, and attributes), which would make every callback fail
+  // with missing_login_state, so fail at login instead.
+  if (newCookie.length > MAX_SET_COOKIE_BYTES) {
+    throw new TypeError(LOGIN_STATE_TOO_LARGE_MESSAGE);
+  }
 
   return [...evictions, newCookie];
 }
