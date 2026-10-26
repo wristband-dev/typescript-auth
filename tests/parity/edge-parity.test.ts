@@ -94,10 +94,21 @@ describe.each(PLATFORMS)('v5 parity edge cases [%s]', (platform) => {
       expect(new URL(location).host).toBe(VANITY_DOMAIN);
     });
 
-    it('fails at construction when clientSecret is under 32 chars and no loginStateSecret is set (v5 fails at login)', () => {
-      expect(() => createWristbandAuth(queryParamConfig({ clientSecret: 'short-secret' }))).toThrow(
-        'The [loginStateSecret] config is required when the [clientSecret] is shorter than 32 characters.'
+    it('fails at login, like v5, when clientSecret is under 32 chars and no loginStateSecret is set', async () => {
+      const auth = createWristbandAuth(queryParamConfig({ clientSecret: 'short-secret' }));
+      await expect(runLogin(auth, platform, { url: `${LOGIN_URL}?tenant_name=acme` })).rejects.toThrow(
+        new TypeError(
+          'The [loginStateSecret] config is required when the [clientSecret] is shorter than 32 characters.'
+        )
       );
+    });
+
+    it('still allows refresh and logout with a short clientSecret, so apps that never log in keep working', async () => {
+      const auth = createWristbandAuth(queryParamConfig({ clientSecret: 'short-secret' }));
+      await expect(auth.refreshTokenIfExpired('rt', Date.now() + 60_000)).resolves.toBeNull();
+      await expect(
+        runLogout(auth, platform, { url: 'https://app.example.com/auth/logout?tenant_name=acme' })
+      ).resolves.toBeTruthy();
     });
 
     // Fixed here, still present in v5: v5 interpolates tenant_name into the Authorize URL host unvalidated, so

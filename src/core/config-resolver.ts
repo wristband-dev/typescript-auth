@@ -238,11 +238,6 @@ export class ConfigResolver {
     if (loginStateSecret && loginStateSecret.length < 32) {
       throw new TypeError('The [loginStateSecret] config must have a value of at least 32 characters.');
     }
-    if (!loginStateSecret && clientSecret.length < 32) {
-      throw new TypeError(
-        'The [loginStateSecret] config is required when the [clientSecret] is shorter than 32 characters.'
-      );
-    }
     if (isBlank(wristbandApplicationVanityDomain)) {
       throw new TypeError('The [wristbandApplicationVanityDomain] config must have a value.');
     }

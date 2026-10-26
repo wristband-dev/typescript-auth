@@ -31,10 +31,6 @@ describe('ConfigResolver', () => {
       [{ clientSecret: '' }, 'The [clientSecret] config must have a value.'],
       [{ wristbandApplicationVanityDomain: '' }, 'The [wristbandApplicationVanityDomain] config must have a value.'],
       [{ loginStateSecret: 'short' }, 'The [loginStateSecret] config must have a value of at least 32 characters.'],
-      [
-        { clientSecret: 'short-client-secret' },
-        'The [loginStateSecret] config is required when the [clientSecret] is shorter than 32 characters.',
-      ],
       [{ loginUrl: '/auth/login' }, 'The [loginUrl] must be an absolute http(s) URL.'],
       [{ redirectUri: 'app.example.com/callback' }, 'The [redirectUri] must be an absolute http(s) URL.'],
       [
