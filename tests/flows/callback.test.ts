@@ -474,7 +474,7 @@ describe('callback() [node only]', () => {
         'the userinfo request fails',
         { userinfo: { status: 403, body: { error: 'forbidden' } } },
         CALLBACK_URL,
-        undefined,
+        'unexpected_error',
       ],
     ])(
       'still clears the login state cookie and sets no-cache headers when %s',

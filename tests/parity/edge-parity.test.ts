@@ -97,7 +97,7 @@ describe.each(PLATFORMS)('v5 parity edge cases [%s]', (platform) => {
     it('fails at login, not construction, when clientSecret is under 32 chars and no loginStateSecret is set', async () => {
       const auth = createWristbandAuth(queryParamConfig({ clientSecret: 'short-secret' }));
       await expect(runLogin(auth, platform, { url: `${LOGIN_URL}?tenant_name=acme` })).rejects.toThrow(
-        'Secret must be at least 32 characters'
+        'Failed to encrypt the login state'
       );
     });
 

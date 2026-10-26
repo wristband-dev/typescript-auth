@@ -45,6 +45,8 @@ export interface WristbandMockOptions {
   revoke?: MockResponse;
   /** Tenant custom domains that validate as verified. */
   validCustomDomains?: string[];
+  /** Overrides the custom domain validation response (e.g. to simulate an outage). */
+  validate?: MockResponse;
 }
 
 function toResponse({ status, body }: MockResponse): Response {
@@ -80,6 +82,9 @@ export function mockWristband(options: WristbandMockOptions = {}) {
       return toResponse(options.revoke ?? { status: 200 });
     }
     if (path.endsWith('/custom-domains/validate')) {
+      if (options.validate) {
+        return toResponse(options.validate);
+      }
       const { tenantCustomDomain } = JSON.parse(init?.body as string) as { tenantCustomDomain: string };
       return toResponse({
         status: 200,

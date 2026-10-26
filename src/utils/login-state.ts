@@ -1,6 +1,6 @@
 import { Base64 } from '../crypto/base64';
 import { CookieCrypto } from '../crypto/cookie-crypto';
-import { CryptoError } from '../errors';
+import { CryptoError, WristbandError } from '../errors';
 import { serializeLoginStateCookie } from '../http/cookies';
 import type { LoginState } from '../types';
 import {
@@ -43,7 +43,11 @@ export async function encryptLoginState(loginState: LoginState, secret: string):
     if (error instanceof CryptoError && error.message === 'Data must be JSON-serializable') {
       throw new TypeError('The [customState] value must be JSON-serializable.', { cause: error });
     }
-    throw error;
+    throw new WristbandError(
+      'unexpected_error',
+      'Failed to encrypt the login state',
+      error instanceof Error ? error : undefined
+    );
   }
 }
 

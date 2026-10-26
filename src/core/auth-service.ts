@@ -8,6 +8,7 @@ import type {
   LogoutConfig,
   TokenData,
   TokenResponse,
+  UserInfo,
 } from '../types';
 import { LOGIN_REQUIRED_ERROR, STATE_PARAM_MAX_CHAR_LENGTH, TENANT_PLACEHOLDER_REGEX } from '../utils/constants';
 import type { LoginStateCookieSettings } from '../utils/login-state';
@@ -229,7 +230,12 @@ export class AuthService {
       throw new WristbandError('unexpected_error', 'Unexpected error', err instanceof Error ? err : undefined);
     }
 
-    const userinfo = await this.wristbandService.getUserinfo(tokenResponse.access_token);
+    let userinfo: UserInfo;
+    try {
+      userinfo = await this.wristbandService.getUserinfo(tokenResponse.access_token);
+    } catch (err: unknown) {
+      throw new WristbandError('unexpected_error', 'Failed to fetch userinfo', err instanceof Error ? err : undefined);
+    }
     const returnUrl = validateReturnUrl(request, loginState.returnUrl, {
       applicationAuthorizationRequestsEnabled,
       rootDomain,
@@ -344,7 +350,13 @@ export class AuthService {
     if (!toSafeDomainName(tenantCustomDomain)) {
       return '';
     }
-    return (await this.wristbandService.validateTenantCustomDomain(tenantCustomDomain)) ? tenantCustomDomain : '';
+    try {
+      return (await this.wristbandService.validateTenantCustomDomain(tenantCustomDomain)) ? tenantCustomDomain : '';
+    } catch {
+      // If Wristband can't confirm the domain (after retries), treat it as unverified and fall through to the next
+      // domain in the precedence order rather than failing the whole request.
+      return '';
+    }
   }
 
   /**
