@@ -76,3 +76,6 @@ jsconfig.json
 # Local env files (e.g. e2e/.env.e2e.local)
 .env*.local
 **/.env*.local
+
+# Local planning notes
+MVP_PLAN.md
