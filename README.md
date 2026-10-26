@@ -54,6 +54,7 @@ Framework-agnostic authentication for multi-tenant TypeScript applications using
   - [callback()](#callback)
   - [logout()](#logout)
   - [refreshTokenIfExpired()](#refreshtokenifexpired)
+  - [getLoginUrl()](#getloginurl)
 - [Return URL Validation](#return-url-validation)
 - [Login State Cookies](#login-state-cookies)
 - [Errors](#errors)
@@ -356,6 +357,14 @@ refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenDat
 ```
 
 Returns `null` while the access token is still valid. Otherwise returns new `TokenData` (`accessToken`, `idToken`, `refreshToken`, `expiresAt`, `expiresIn`). Throws a `WristbandError` with code `invalid_refresh_token` when Wristband rejects the refresh token (the user must log in again), or `unexpected_error` after transient failures are retried.
+
+### getLoginUrl()
+
+```typescript
+getLoginUrl(): Promise<string>;
+```
+
+Returns your Login Endpoint URL from `loginUrl` or, with auto-configuration, from Wristband. It may contain the `{tenant_name}` placeholder. Useful in your own middleware, for example to redirect unauthenticated page requests to login.
 
 <br>
 

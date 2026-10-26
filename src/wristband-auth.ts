@@ -56,6 +56,15 @@ export interface WristbandAuth {
    * @throws {WristbandError} `invalid_refresh_token` when the refresh token is rejected, or `unexpected_error`.
    */
   refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null>;
+
+  /**
+   * Returns your application's Login Endpoint URL, from `AuthConfig.loginUrl` or auto-configuration. It may contain the
+   * `{tenant_name}` placeholder. Framework integrations use it, for example, to redirect unauthenticated page requests
+   * to login.
+   *
+   * @throws {WristbandError} `sdk_configuration_failed` or `sdk_configuration_invalid` when auto-configuration fails.
+   */
+  getLoginUrl(): Promise<string>;
 }
 
 type ParsedArgs<T> =
@@ -170,5 +179,9 @@ export class WristbandAuthImpl implements WristbandAuth {
 
   refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null> {
     return this.authService.refreshTokenIfExpired(refreshToken, expiresAt);
+  }
+
+  getLoginUrl(): Promise<string> {
+    return this.authService.getLoginUrl();
   }
 }

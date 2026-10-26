@@ -231,3 +231,22 @@ describe('refreshTokenIfExpired()', () => {
     expect(fetchCallsTo(fetchMock, '/oauth2/token')).toHaveLength(3);
   });
 });
+
+describe('getLoginUrl()', () => {
+  it('returns the configured loginUrl without calling Wristband', async () => {
+    const fetchMock = mockWristband();
+    const auth = createWristbandAuth(subdomainConfig());
+    await expect(auth.getLoginUrl()).resolves.toBe('https://{tenant_name}.app.example.com/auth/login');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('returns the auto-configured loginUrl', async () => {
+    mockWristband();
+    const auth = createWristbandAuth({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+      wristbandApplicationVanityDomain: VANITY_DOMAIN,
+    });
+    await expect(auth.getLoginUrl()).resolves.toBe(SDK_CONFIGURATION.loginUrl);
+  });
+});

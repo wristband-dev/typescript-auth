@@ -343,6 +343,10 @@ export class AuthService {
     });
   }
 
+  async getLoginUrl(): Promise<string> {
+    return this.config.getLoginUrl();
+  }
+
   async refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null> {
     if (!refreshToken || typeof refreshToken !== 'string') {
       throw new TypeError('Refresh token must be a valid string');
