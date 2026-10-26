@@ -204,7 +204,8 @@ export type RedirectUrlResolver<R extends Request = Request> = (
 
 /**
  * The parts of a Node.js `http.IncomingMessage` the SDK reads. Express, Fastify (`request.raw`), Koa (`ctx.req`),
- * NestJS, and Next.js Pages Router requests all satisfy it.
+ * NestJS, and Next.js Pages Router requests all satisfy it. Query parameters come from `req.query` when the framework
+ * has parsed it, otherwise from `req.url`.
  */
 export interface NodeRequest {
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;

@@ -51,11 +51,34 @@ export function isWebRequest(value: unknown): value is Request {
   return typeof candidate.headers?.get === 'function' && typeof candidate.url === 'string';
 }
 
+/**
+ * Uses `req.query` when a framework has already parsed it (Express, Next.js Pages Router), since rewrites can put
+ * params there that aren't in `req.url`, as nextjs-auth v5's Pages Router does. Otherwise parses `req.url`.
+ */
+function getNodeQueryParams(request: NodeRequest, searchParams: URLSearchParams, name: string): string[] {
+  const query = (request as { query?: unknown }).query;
+  if (!query || typeof query !== 'object') {
+    return searchParams.getAll(name);
+  }
+  const value = (query as Record<string, unknown>)[name];
+  if (value === undefined) {
+    return [];
+  }
+  if (typeof value === 'string') {
+    return [value];
+  }
+  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+    return value;
+  }
+  // A nested value from a parser like qs (e.g. `?tenant_name[a]=b`) is never valid for these params.
+  throw new TypeError(`Invalid [${name}] query parameter`);
+}
+
 /** @internal */
 export function fromNodeRequest(request: NodeRequest): HttpRequest {
   const searchParams = new URL(request.url ?? '/', PLACEHOLDER_ORIGIN).searchParams;
   return {
-    getQueryParams: (name) => searchParams.getAll(name),
+    getQueryParams: (name) => getNodeQueryParams(request, searchParams, name),
     getHeader: (name) => {
       const value = request.headers[name.toLowerCase()];
       return Array.isArray(value) ? value.join(',') : value;

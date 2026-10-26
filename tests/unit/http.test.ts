@@ -108,3 +108,26 @@ describe('host resolution edge cases', () => {
     ]);
   });
 });
+
+describe('Node query params', () => {
+  it('prefers req.query when a framework has parsed it, like the Next.js Pages Router', () => {
+    const request = fromNodeRequest({
+      url: '/auth/login',
+      headers: {},
+      query: { tenant_name: 'acme', login_hint: ['a', 'b'] },
+    } as never);
+    expect(request.getQueryParams('tenant_name')).toEqual(['acme']);
+    expect(request.getQueryParams('login_hint')).toEqual(['a', 'b']);
+    expect(request.getQueryParams('missing')).toEqual([]);
+  });
+
+  it('rejects nested values from parsers like qs', () => {
+    const request = fromNodeRequest({ url: '/', headers: {}, query: { tenant_name: { a: 'b' } } } as never);
+    expect(() => request.getQueryParams('tenant_name')).toThrow(new TypeError('Invalid [tenant_name] query parameter'));
+  });
+
+  it('falls back to req.url when there is no parsed query', () => {
+    const request = fromNodeRequest({ url: '/auth/login?tenant_name=acme', headers: {} });
+    expect(request.getQueryParams('tenant_name')).toEqual(['acme']);
+  });
+});
