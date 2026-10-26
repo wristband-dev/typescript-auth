@@ -39,3 +39,28 @@ export function isTenantPlaceholderPositionValid(url: string): boolean {
     !TENANT_PLACEHOLDER_REGEX.test(url.replace(`${TENANT_NAME_PLACEHOLDER}.`, ''))
   );
 }
+
+// One DNS label: letters, digits, and inner hyphens, up to 63 characters.
+const DNS_LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+const TENANT_NAME_REGEX = new RegExp(`^${DNS_LABEL}$`, 'i');
+const DOMAIN_NAME_REGEX = new RegExp(`^(?:${DNS_LABEL}\\.)+${DNS_LABEL}$`, 'i');
+
+/**
+ * Returns the tenant name if it is a valid DNS label, otherwise `''`. Tenant names become part of Wristband URL
+ * hosts, so anything else (e.g. `evil.com#`) could redirect users off Wristband.
+ *
+ * @internal
+ */
+export function toSafeTenantName(value: string | undefined): string {
+  return value && TENANT_NAME_REGEX.test(value) ? value : '';
+}
+
+/**
+ * Returns the domain if it is a valid DNS hostname (two or more labels, no port, path, or credentials), otherwise
+ * `''`.
+ *
+ * @internal
+ */
+export function toSafeDomainName(value: string | undefined): string {
+  return value && DOMAIN_NAME_REGEX.test(value) ? value : '';
+}

@@ -1,7 +1,7 @@
 /**
  * Edge cases found while differential-testing typescript-auth against @wristband/nextjs-auth v5 (App Router and Pages
- * Router handlers). Each test pins the typescript-auth behavior observed in that comparison. Tests marked
- * `it.fails` document known bugs shared with v5: they pass while the bug exists and start failing once it is fixed.
+ * Router handlers). Each test pins the typescript-auth behavior observed in that comparison. Comments call out where
+ * typescript-auth intentionally differs from v5, including bugs fixed here that v5 still has.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -101,9 +101,9 @@ describe.each(PLATFORMS)('v5 parity edge cases [%s]', (platform) => {
       );
     });
 
-    // Known bug (also in v5): tenant_name is interpolated into the Authorize URL host unvalidated, so
-    // `?tenant_name=evil.com%23` makes login redirect to https://evil.com (open redirect).
-    it.fails('only redirects to hosts under the Wristband vanity domain', async () => {
+    // Fixed here, still present in v5: v5 interpolates tenant_name into the Authorize URL host unvalidated, so
+    // `?tenant_name=evil.com%23` redirects to https://evil.com (open redirect).
+    it('only redirects to hosts under the Wristband vanity domain', async () => {
       const auth = createWristbandAuth(queryParamConfig());
       const { location } = await runLogin(auth, platform, { url: `${LOGIN_URL}?tenant_name=evil.com%23` });
       expect(new URL(location).hostname.endsWith(VANITY_DOMAIN)).toBe(true);
@@ -217,13 +217,14 @@ describe.each(PLATFORMS)('v5 parity edge cases [%s]', (platform) => {
       expect(location).toBe(`https://acme-${VANITY_DOMAIN}/api/v1/logout?client_id=client-id`);
     });
 
-    // Known bug (also in v5): same unvalidated tenant_name interpolation as login.
-    it.fails('only redirects to hosts under the Wristband vanity domain', async () => {
+    // Fixed here, still present in v5: same unvalidated tenant_name interpolation as login. The invalid tenant name
+    // is ignored, so logout falls back to the application's own Login Endpoint.
+    it('never redirects to a host taken from an invalid tenant_name', async () => {
       const auth = createWristbandAuth(queryParamConfig());
       const { location } = await runLogout(auth, platform, {
         url: 'https://app.example.com/auth/logout?tenant_name=evil.com%2F',
       });
-      expect(new URL(location).hostname.endsWith(VANITY_DOMAIN)).toBe(true);
+      expect(location).toBe('https://app.example.com/auth/login');
     });
   });
 

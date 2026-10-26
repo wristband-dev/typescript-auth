@@ -1,6 +1,7 @@
 import { WristbandError } from '../errors';
 import type { HttpRequest } from '../http/request';
 import { getRequestHost, getRequestProtocol, getSingleQueryParam } from '../http/request';
+import { toSafeTenantName } from './tenant-url';
 
 /**
  * Returns the tenant subdomain when the request host is `{tenant}.{rootDomain}`, otherwise `''`.
@@ -19,14 +20,16 @@ export function parseTenantSubdomain(request: HttpRequest, rootDomain: string, t
 
 /**
  * Resolves the tenant name from the subdomain when tenant subdomains are in use, otherwise from the `tenant_name`
- * query parameter.
+ * query parameter. Values that are not a valid DNS label are ignored.
  *
  * @internal
  */
 export function resolveTenantName(request: HttpRequest, rootDomain: string, trustProxyHeaders: boolean): string {
-  return rootDomain
-    ? parseTenantSubdomain(request, rootDomain, trustProxyHeaders)
-    : getSingleQueryParam(request, 'tenant_name');
+  return toSafeTenantName(
+    rootDomain
+      ? parseTenantSubdomain(request, rootDomain, trustProxyHeaders)
+      : getSingleQueryParam(request, 'tenant_name')
+  );
 }
 
 /**

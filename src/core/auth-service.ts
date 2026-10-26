@@ -20,6 +20,7 @@ import {
   findLoginStateCookie,
 } from '../utils/login-state';
 import { resolveTenantName, validateReturnUrl } from '../utils/request-url';
+import { toSafeDomainName, toSafeTenantName } from '../utils/tenant-url';
 import {
   createAuthorizationParams,
   getAppLevelAuthorizeUrl,
@@ -90,8 +91,8 @@ export class AuthService {
 
     // An unverified tenant custom domain is skipped so resolution falls through to the next precedence.
     const tenantCustomDomain = await this.resolveValidTenantCustomDomain(tenantCustomDomainParam);
-    const defaultTenantCustomDomain = loginConfig.defaultTenantCustomDomain ?? '';
-    const defaultTenantName = loginConfig.defaultTenantName ?? '';
+    const defaultTenantCustomDomain = toSafeDomainName(loginConfig.defaultTenantCustomDomain);
+    const defaultTenantName = toSafeTenantName(loginConfig.defaultTenantName);
     const hasTenant = !!(tenantCustomDomain || tenantName || defaultTenantCustomDomain || defaultTenantName);
 
     // Without a tenant and with app-level authorization requests disabled, send the user to the app-level login
@@ -268,14 +269,16 @@ export class AuthService {
     const separator = (await this.config.getIsApplicationCustomDomainActive()) ? '.' : '-';
     const tenantLogoutUrl = (name: string): string => `https://${name}${separator}${vanityDomain}${logoutPath}`;
 
-    // Domain precedence:
+    // Domain precedence. LogoutConfig values usually come from the session, so they are checked like request input.
     // 1) LogoutConfig tenant custom domain
-    if (logoutConfig.tenantCustomDomain) {
-      return `https://${logoutConfig.tenantCustomDomain}${logoutPath}`;
+    const configTenantCustomDomain = toSafeDomainName(logoutConfig.tenantCustomDomain);
+    if (configTenantCustomDomain) {
+      return `https://${configTenantCustomDomain}${logoutPath}`;
     }
     // 2) LogoutConfig tenant name
-    if (logoutConfig.tenantName) {
-      return tenantLogoutUrl(logoutConfig.tenantName);
+    const configTenantName = toSafeTenantName(logoutConfig.tenantName);
+    if (configTenantName) {
+      return tenantLogoutUrl(configTenantName);
     }
     // 3) Verified tenant_custom_domain query param
     const tenantCustomDomain = await this.resolveValidTenantCustomDomain(tenantCustomDomainParam);
@@ -334,7 +337,8 @@ export class AuthService {
   }
 
   private async resolveValidTenantCustomDomain(tenantCustomDomain: string): Promise<string> {
-    if (!tenantCustomDomain) {
+    // Malformed values are skipped without asking Wristband.
+    if (!toSafeDomainName(tenantCustomDomain)) {
       return '';
     }
     return (await this.wristbandService.validateTenantCustomDomain(tenantCustomDomain)) ? tenantCustomDomain : '';
