@@ -1,0 +1,289 @@
+import { WristbandError } from '../errors';
+import type { AuthConfig, SdkConfiguration } from '../types';
+import {
+  DEFAULT_SCOPES,
+  DEFAULT_TOKEN_EXPIRATION_BUFFER_SEC,
+  TENANT_PLACEHOLDER_MSG,
+  TENANT_PLACEHOLDER_REGEX,
+} from '../utils/constants';
+import { deriveFallbackLoginUrl, deriveTenantRootDomain, isTenantPlaceholderPositionValid } from '../utils/tenant-url';
+import type { WristbandService } from './wristband-service';
+
+function isBlank(value: string | undefined): boolean {
+  return !value?.trim();
+}
+
+/**
+ * Throws when exactly one of the two URLs contains the `{tenant_name}` placeholder.
+ */
+function assertPlaceholderPairing(
+  loginUrl: string,
+  redirectUri: string,
+  createError: (message: string) => Error,
+  prefix = ''
+): void {
+  const loginUrlHasPlaceholder = TENANT_PLACEHOLDER_REGEX.test(loginUrl);
+  const redirectUriHasPlaceholder = TENANT_PLACEHOLDER_REGEX.test(redirectUri);
+  if (loginUrlHasPlaceholder && !redirectUriHasPlaceholder) {
+    throw createError(
+      `The ${prefix}[redirectUri] must contain the ${TENANT_PLACEHOLDER_MSG} when the ${prefix}[loginUrl] contains it.`
+    );
+  }
+  if (!loginUrlHasPlaceholder && redirectUriHasPlaceholder) {
+    throw createError(
+      `The ${prefix}[redirectUri] cannot contain the ${TENANT_PLACEHOLDER_MSG} when the ${prefix}[loginUrl] does not contain it.`
+    );
+  }
+}
+
+function assertPlaceholderPosition(configName: 'loginUrl' | 'redirectUri', url: string): void {
+  if (!isTenantPlaceholderPositionValid(url)) {
+    throw new TypeError(
+      `The [${configName}] can only contain the ${TENANT_PLACEHOLDER_MSG} once, as the leftmost part of its hostname.`
+    );
+  }
+}
+
+/**
+ * Resolves static and auto-configured SDK settings. Static configs are validated on construction. When
+ * auto-configure is enabled, missing values are fetched lazily from the Wristband SDK Auto-Configuration Endpoint on
+ * first use, then cached. Concurrent first calls share one request, and a failed request is retried on the next call.
+ *
+ * @internal
+ */
+export class ConfigResolver {
+  private readonly authConfig: AuthConfig;
+  private readonly wristbandService: WristbandService;
+  private sdkConfigPromise: Promise<SdkConfiguration> | null = null;
+
+  constructor(authConfig: AuthConfig, wristbandService: WristbandService) {
+    this.authConfig = authConfig;
+    this.wristbandService = wristbandService;
+
+    this.validateRequiredConfigs();
+    if (this.getAutoConfigureEnabled()) {
+      this.validatePartialUrlConfigs();
+    } else {
+      this.validateStrictUrlConfigs();
+    }
+  }
+
+  // ////////////////////////////////////
+  //  STATIC CONFIGURATIONS
+  // ////////////////////////////////////
+
+  getClientId(): string {
+    return this.authConfig.clientId;
+  }
+
+  getLoginStateSecret(): string {
+    return this.authConfig.loginStateSecret || this.authConfig.clientSecret;
+  }
+
+  getWristbandApplicationVanityDomain(): string {
+    return this.authConfig.wristbandApplicationVanityDomain;
+  }
+
+  getDangerouslyDisableSecureCookies(): boolean {
+    return this.authConfig.dangerouslyDisableSecureCookies ?? false;
+  }
+
+  getScopes(): string[] {
+    return this.authConfig.scopes?.length ? this.authConfig.scopes : DEFAULT_SCOPES;
+  }
+
+  getAutoConfigureEnabled(): boolean {
+    return this.authConfig.autoConfigureEnabled !== false;
+  }
+
+  getTokenExpirationBuffer(): number {
+    return this.authConfig.tokenExpirationBuffer ?? DEFAULT_TOKEN_EXPIRATION_BUFFER_SEC;
+  }
+
+  getTrustProxyHeaders(): boolean {
+    return this.authConfig.trustProxyHeaders ?? false;
+  }
+
+  // ////////////////////////////////////
+  //  DYNAMIC CONFIGURATIONS
+  // ////////////////////////////////////
+
+  async getApplicationAuthorizationRequestsEnabled(): Promise<boolean> {
+    if (this.authConfig.applicationAuthorizationRequestsEnabled !== undefined) {
+      return this.authConfig.applicationAuthorizationRequestsEnabled;
+    }
+    if (this.getAutoConfigureEnabled()) {
+      return (await this.loadSdkConfig()).applicationAuthorizationRequestsEnabled ?? true;
+    }
+    return true;
+  }
+
+  async getCustomApplicationLoginPageUrl(): Promise<string> {
+    if (this.authConfig.customApplicationLoginPageUrl) {
+      return this.authConfig.customApplicationLoginPageUrl;
+    }
+    if (this.getAutoConfigureEnabled()) {
+      return (await this.loadSdkConfig()).customApplicationLoginPageUrl ?? '';
+    }
+    return '';
+  }
+
+  async getFallbackLoginUrl(): Promise<string> {
+    if (this.authConfig.loginUrl) {
+      return deriveFallbackLoginUrl(this.authConfig.loginUrl);
+    }
+    if (this.getAutoConfigureEnabled()) {
+      return (await this.loadSdkConfig()).fallbackLoginUrl ?? '';
+    }
+    return '';
+  }
+
+  async getIsApplicationCustomDomainActive(): Promise<boolean> {
+    if (this.authConfig.isApplicationCustomDomainActive !== undefined) {
+      return this.authConfig.isApplicationCustomDomainActive;
+    }
+    if (this.getAutoConfigureEnabled()) {
+      return (await this.loadSdkConfig()).isApplicationCustomDomainActive ?? false;
+    }
+    return false;
+  }
+
+  async getLoginUrl(): Promise<string> {
+    if (this.authConfig.loginUrl) {
+      return this.authConfig.loginUrl;
+    }
+    // Constructor validation guarantees auto-configure is enabled here.
+    return (await this.loadSdkConfig()).loginUrl;
+  }
+
+  async getRedirectUri(): Promise<string> {
+    if (this.authConfig.redirectUri) {
+      return this.authConfig.redirectUri;
+    }
+    // Constructor validation guarantees auto-configure is enabled here.
+    return (await this.loadSdkConfig()).redirectUri;
+  }
+
+  /** The root domain for tenant subdomains, or `''` when tenant subdomains are not in use. */
+  async getTenantRootDomain(): Promise<string> {
+    if (this.authConfig.loginUrl) {
+      return deriveTenantRootDomain(this.authConfig.loginUrl);
+    }
+    if (this.getAutoConfigureEnabled()) {
+      return (await this.loadSdkConfig()).loginUrlTenantDomainSuffix ?? '';
+    }
+    return '';
+  }
+
+  // ////////////////////////////////////
+  //  AUTO-CONFIGURATION
+  // ////////////////////////////////////
+
+  private async loadSdkConfig(): Promise<SdkConfiguration> {
+    this.sdkConfigPromise ??= this.fetchSdkConfig().catch((error: unknown) => {
+      // Reset so the next call can retry.
+      this.sdkConfigPromise = null;
+      throw error;
+    });
+    return this.sdkConfigPromise;
+  }
+
+  private async fetchSdkConfig(): Promise<SdkConfiguration> {
+    let sdkConfig: SdkConfiguration;
+    try {
+      sdkConfig = await this.wristbandService.getSdkConfiguration();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new WristbandError(
+        'sdk_configuration_failed',
+        `Failed to fetch SDK configuration: ${message}`,
+        error instanceof Error ? error : undefined
+      );
+    }
+    this.validateResolvedUrlConfigs(sdkConfig);
+    return sdkConfig;
+  }
+
+  // ////////////////////////////////////
+  //  VALIDATION
+  // ////////////////////////////////////
+
+  private validateRequiredConfigs(): void {
+    const { clientId, clientSecret, loginStateSecret, tokenExpirationBuffer, wristbandApplicationVanityDomain } =
+      this.authConfig;
+
+    if (isBlank(clientId)) {
+      throw new TypeError('The [clientId] config must have a value.');
+    }
+    if (isBlank(clientSecret)) {
+      throw new TypeError('The [clientSecret] config must have a value.');
+    }
+    if (loginStateSecret !== undefined && loginStateSecret.length < 32) {
+      throw new TypeError('The [loginStateSecret] config must have a value of at least 32 characters.');
+    }
+    if (isBlank(wristbandApplicationVanityDomain)) {
+      throw new TypeError('The [wristbandApplicationVanityDomain] config must have a value.');
+    }
+    if (tokenExpirationBuffer !== undefined && tokenExpirationBuffer < 0) {
+      throw new TypeError('The [tokenExpirationBuffer] config must be greater than or equal to 0.');
+    }
+  }
+
+  /** With auto-configure disabled, both URLs are required and must pair their placeholders. */
+  private validateStrictUrlConfigs(): void {
+    const { loginUrl, redirectUri } = this.authConfig;
+    if (!loginUrl || isBlank(loginUrl)) {
+      throw new TypeError('The [loginUrl] config must have a value when auto-configure is disabled.');
+    }
+    if (!redirectUri || isBlank(redirectUri)) {
+      throw new TypeError('The [redirectUri] config must have a value when auto-configure is disabled.');
+    }
+    assertPlaceholderPosition('loginUrl', loginUrl);
+    assertPlaceholderPosition('redirectUri', redirectUri);
+    assertPlaceholderPairing(loginUrl, redirectUri, (message) => new TypeError(message));
+  }
+
+  /** With auto-configure enabled, only validate the URLs that were provided. */
+  private validatePartialUrlConfigs(): void {
+    const { loginUrl, redirectUri } = this.authConfig;
+    if (loginUrl) {
+      assertPlaceholderPosition('loginUrl', loginUrl);
+    }
+    if (redirectUri) {
+      assertPlaceholderPosition('redirectUri', redirectUri);
+    }
+    if (loginUrl && redirectUri) {
+      assertPlaceholderPairing(loginUrl, redirectUri, (message) => new TypeError(message));
+    }
+  }
+
+  /**
+   * Validates the final URLs once auto-configured values are available. When both URLs come from the endpoint, their
+   * placeholders are trusted as-is.
+   */
+  private validateResolvedUrlConfigs(sdkConfig: SdkConfiguration): void {
+    const loginUrl = this.authConfig.loginUrl || sdkConfig.loginUrl || '';
+    const redirectUri = this.authConfig.redirectUri || sdkConfig.redirectUri || '';
+
+    if (!loginUrl) {
+      throw new WristbandError(
+        'sdk_configuration_invalid',
+        'SDK configuration response missing required field: loginUrl'
+      );
+    }
+    if (!redirectUri) {
+      throw new WristbandError(
+        'sdk_configuration_invalid',
+        'The [redirectUri] could not be resolved. Provide it explicitly in your SDK config or ensure your Wristband OAuth2 Client has a single redirect URI configured.'
+      );
+    }
+    if (this.authConfig.loginUrl || this.authConfig.redirectUri) {
+      assertPlaceholderPairing(
+        loginUrl,
+        redirectUri,
+        (message) => new WristbandError('sdk_configuration_invalid', message),
+        'resolved '
+      );
+    }
+  }
+}

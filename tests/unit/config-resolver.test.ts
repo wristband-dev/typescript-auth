@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+
+import { ConfigResolver } from '../../src/core/config-resolver';
+import { WristbandService } from '../../src/core/wristband-service';
+import type { AuthConfig } from '../../src/types';
+import { queryParamConfig } from '../helpers/config';
+import {
+  CLIENT_ID,
+  CLIENT_SECRET,
+  fetchCallsTo,
+  mockWristband,
+  SDK_CONFIGURATION,
+  VANITY_DOMAIN,
+} from '../helpers/mock-wristband';
+
+function createResolver(config: AuthConfig): ConfigResolver {
+  return new ConfigResolver(config, new WristbandService(VANITY_DOMAIN, CLIENT_ID, CLIENT_SECRET));
+}
+
+const autoConfig = (overrides: Partial<AuthConfig> = {}): AuthConfig => ({
+  clientId: CLIENT_ID,
+  clientSecret: CLIENT_SECRET,
+  wristbandApplicationVanityDomain: VANITY_DOMAIN,
+  ...overrides,
+});
+
+describe('ConfigResolver', () => {
+  describe('static validation', () => {
+    it.each([
+      [{ clientId: ' ' }, 'The [clientId] config must have a value.'],
+      [{ clientSecret: '' }, 'The [clientSecret] config must have a value.'],
+      [{ wristbandApplicationVanityDomain: '' }, 'The [wristbandApplicationVanityDomain] config must have a value.'],
+      [{ loginStateSecret: 'short' }, 'The [loginStateSecret] config must have a value of at least 32 characters.'],
+      [{ tokenExpirationBuffer: -1 }, 'The [tokenExpirationBuffer] config must be greater than or equal to 0.'],
+      [{ loginUrl: '' }, 'The [loginUrl] config must have a value when auto-configure is disabled.'],
+      [{ redirectUri: ' ' }, 'The [redirectUri] config must have a value when auto-configure is disabled.'],
+      [
+        {
+          loginUrl: 'https://app.example.com/{tenant_name}/login',
+          redirectUri: 'https://{tenant_name}.app.example.com/cb',
+        },
+        'The [loginUrl] can only contain the "{tenant_name}" placeholder once, as the leftmost part of its hostname.',
+      ],
+      [
+        {
+          loginUrl: 'https://{tenant_name}.app.example.com/login',
+          redirectUri: 'https://{tenant_name}.{tenant_name}.example.com/cb',
+        },
+        'The [redirectUri] can only contain the "{tenant_name}" placeholder once, as the leftmost part of its hostname.',
+      ],
+      [
+        { loginUrl: 'https://{tenant_name}.app.example.com/login' },
+        'The [redirectUri] must contain the "{tenant_name}" placeholder when the [loginUrl] contains it.',
+      ],
+      [
+        { redirectUri: 'https://{tenant_name}.app.example.com/cb' },
+        'The [redirectUri] cannot contain the "{tenant_name}" placeholder when the [loginUrl] does not contain it.',
+      ],
+    ])('throws for invalid config %o', (overrides, message) => {
+      expect(() => createResolver(queryParamConfig(overrides))).toThrow(new TypeError(message));
+    });
+
+    it('validates provided URLs when auto-configure is enabled', () => {
+      expect(() => createResolver(autoConfig({ loginUrl: 'https://x.{tenant_name}.example.com' }))).toThrow(TypeError);
+      expect(() =>
+        createResolver(
+          autoConfig({ loginUrl: 'https://{tenant_name}.example.com', redirectUri: 'https://example.com/cb' })
+        )
+      ).toThrow(TypeError);
+      expect(() => createResolver(autoConfig({ redirectUri: 'https://{tenant_name}.example.com/cb' }))).not.toThrow();
+    });
+
+    it('applies defaults', async () => {
+      const resolver = createResolver(queryParamConfig());
+      expect(resolver.getScopes()).toEqual(['openid', 'offline_access', 'email']);
+      expect(resolver.getTokenExpirationBuffer()).toBe(60);
+      expect(resolver.getTrustProxyHeaders()).toBe(false);
+      expect(resolver.getDangerouslyDisableSecureCookies()).toBe(false);
+      expect(resolver.getLoginStateSecret()).toBe(CLIENT_SECRET);
+      await expect(resolver.getApplicationAuthorizationRequestsEnabled()).resolves.toBe(true);
+      await expect(resolver.getIsApplicationCustomDomainActive()).resolves.toBe(false);
+      await expect(resolver.getCustomApplicationLoginPageUrl()).resolves.toBe('');
+      await expect(resolver.getTenantRootDomain()).resolves.toBe('');
+      await expect(resolver.getFallbackLoginUrl()).resolves.toBe('');
+    });
+
+    it('derives the root domain and fallback login URL from a placeholder loginUrl', async () => {
+      const resolver = createResolver(
+        queryParamConfig({
+          loginUrl: 'https://{tenant_name}.app.example.com:8080/auth/login',
+          redirectUri: 'https://{tenant_name}.app.example.com:8080/auth/callback',
+        })
+      );
+      await expect(resolver.getTenantRootDomain()).resolves.toBe('app.example.com');
+      await expect(resolver.getFallbackLoginUrl()).resolves.toBe('https://app.example.com:8080/auth/login');
+    });
+  });
+
+  describe('auto-configuration', () => {
+    it('resolves values from the SDK configuration, with manual values taking precedence', async () => {
+      mockWristband({
+        sdkConfiguration: {
+          status: 200,
+          body: {
+            ...SDK_CONFIGURATION,
+            applicationAuthorizationRequestsEnabled: false,
+            customApplicationLoginPageUrl: 'https://custom.example.com/login',
+            fallbackLoginUrl: 'https://example.com/login',
+            isApplicationCustomDomainActive: true,
+            loginUrl: 'https://{tenant_name}.example.com/login',
+            loginUrlTenantDomainSuffix: 'example.com',
+            redirectUri: 'https://{tenant_name}.example.com/callback',
+          },
+        },
+      });
+      const resolver = createResolver(autoConfig());
+      await expect(resolver.getApplicationAuthorizationRequestsEnabled()).resolves.toBe(false);
+      await expect(resolver.getCustomApplicationLoginPageUrl()).resolves.toBe('https://custom.example.com/login');
+      await expect(resolver.getFallbackLoginUrl()).resolves.toBe('https://example.com/login');
+      await expect(resolver.getIsApplicationCustomDomainActive()).resolves.toBe(true);
+      await expect(resolver.getLoginUrl()).resolves.toBe('https://{tenant_name}.example.com/login');
+      await expect(resolver.getRedirectUri()).resolves.toBe('https://{tenant_name}.example.com/callback');
+      await expect(resolver.getTenantRootDomain()).resolves.toBe('example.com');
+
+      const manual = createResolver(
+        autoConfig({ applicationAuthorizationRequestsEnabled: true, isApplicationCustomDomainActive: false })
+      );
+      await expect(manual.getApplicationAuthorizationRequestsEnabled()).resolves.toBe(true);
+      await expect(manual.getIsApplicationCustomDomainActive()).resolves.toBe(false);
+    });
+
+    it('defaults missing optional SDK configuration values', async () => {
+      mockWristband({
+        sdkConfiguration: {
+          status: 200,
+          body: { loginUrl: 'https://app.example.com/login', redirectUri: 'https://app.example.com/callback' },
+        },
+      });
+      const resolver = createResolver(autoConfig());
+      await expect(resolver.getApplicationAuthorizationRequestsEnabled()).resolves.toBe(true);
+      await expect(resolver.getIsApplicationCustomDomainActive()).resolves.toBe(false);
+      await expect(resolver.getCustomApplicationLoginPageUrl()).resolves.toBe('');
+      await expect(resolver.getFallbackLoginUrl()).resolves.toBe('');
+      await expect(resolver.getTenantRootDomain()).resolves.toBe('');
+    });
+
+    it('shares one request across concurrent calls', async () => {
+      const fetchMock = mockWristband();
+      const resolver = createResolver(autoConfig());
+      await Promise.all([resolver.getLoginUrl(), resolver.getRedirectUri(), resolver.getTenantRootDomain()]);
+      expect(fetchCallsTo(fetchMock, '/sdk-configuration')).toHaveLength(1);
+      expect(fetchCallsTo(fetchMock, `/clients/${CLIENT_ID}/sdk-configuration`)).toHaveLength(1);
+    });
+
+    it('wraps fetch failures and retries on the next call', async () => {
+      mockWristband({ sdkConfiguration: { status: 404, body: { error: 'not_found' } } });
+      const resolver = createResolver(autoConfig());
+      await expect(resolver.getLoginUrl()).rejects.toMatchObject({
+        code: 'sdk_configuration_failed',
+        message: 'Failed to fetch SDK configuration: Fetch Error',
+      });
+
+      mockWristband();
+      await expect(resolver.getLoginUrl()).resolves.toBe(SDK_CONFIGURATION.loginUrl);
+    });
+
+    it.each([
+      [{}, { loginUrl: '' }, 'SDK configuration response missing required field: loginUrl'],
+      [{}, { redirectUri: '' }, /The \[redirectUri\] could not be resolved/],
+      [
+        { loginUrl: 'https://{tenant_name}.example.com/login' },
+        {},
+        'The resolved [redirectUri] must contain the "{tenant_name}" placeholder when the resolved [loginUrl] contains it.',
+      ],
+      [
+        { redirectUri: 'https://{tenant_name}.example.com/cb' },
+        {},
+        'The resolved [redirectUri] cannot contain the "{tenant_name}" placeholder when the resolved [loginUrl] does not contain it.',
+      ],
+    ])('rejects an invalid resolved configuration (%o, %o)', async (manual, sdk, message) => {
+      mockWristband({ sdkConfiguration: { status: 200, body: { ...SDK_CONFIGURATION, ...sdk } } });
+      const resolver = createResolver(autoConfig(manual));
+      // A getter without a manual value forces the SDK configuration to load.
+      await expect(resolver.getCustomApplicationLoginPageUrl()).rejects.toThrow(message);
+    });
+  });
+});
