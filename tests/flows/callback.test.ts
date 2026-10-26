@@ -293,7 +293,7 @@ describe.each(PLATFORMS)('callback() [%s]', (platform) => {
     }
 
     it.each([
-      ['a relative path, resolved to an absolute URL', '/settings?tab=1', 'https://app.example.com/settings?tab=1'],
+      ['a relative path, kept relative (as in v5)', '/settings?tab=1', '/settings?tab=1'],
       ['an absolute URL on the request host', 'https://app.example.com/a', 'https://app.example.com/a'],
       ['an external host', 'https://evil.example/a', undefined],
       ['a protocol-relative external host', '//evil.example/a', undefined],
@@ -337,6 +337,23 @@ describe.each(PLATFORMS)('callback() [%s]', (platform) => {
           'https://app.example.com/a'
         )
       ).resolves.toBe('https://app.example.com/a');
+    });
+
+    it('keeps a relative path relative behind a proxy that rewrites the Host header', async () => {
+      // e.g. nginx's default: Host is the upstream, the public host is only in X-Forwarded-Host.
+      const auth = createWristbandAuth(queryParamConfig());
+      const { callbackRequest } = await loginForCallback(
+        auth,
+        platform,
+        { url: `${LOGIN_URL}?tenant_name=acme` },
+        'http://localhost:3000/auth/callback?tenant_name=acme',
+        { returnUrl: '/settings' }
+      );
+      const result = await runCallback(auth, platform, {
+        ...callbackRequest,
+        headers: { 'x-forwarded-host': 'app.example.com', 'x-forwarded-proto': 'https' },
+      });
+      expect(result.type === 'completed' && result.callbackData.returnUrl).toBe('/settings');
     });
 
     it('uses X-Forwarded-Proto to determine the request protocol', async () => {

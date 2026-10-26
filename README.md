@@ -322,7 +322,7 @@ Validates the login state, exchanges the authorization code for tokens, and fetc
 | expiresIn | number | Seconds until `expiresAt`. |
 | tenantName | string | The user's tenant. |
 | tenantCustomDomain | string \| undefined | The verified tenant custom domain, if one was used. |
-| returnUrl | string \| undefined | The validated, absolute return URL. See [Return URL Validation](#return-url-validation). |
+| returnUrl | string \| undefined | The validated return URL: a path such as `/settings`, or an absolute URL. See [Return URL Validation](#return-url-validation). |
 | customState | object \| undefined | From `login()`. |
 | userinfo | UserInfo | Claims from the Wristband UserInfo Endpoint (`userId`, `tenantId`, `applicationId`, `identityProviderName`, plus scope-dependent profile, email, phone, roles, and custom claims). |
 
@@ -364,7 +364,7 @@ Return URLs from `return_url` or `LoginConfig.returnUrl` are stored at login and
 - it resolves (relative paths against the request origin) to the same protocol as the request, and
 - its hostname is the request's hostname, or your root domain when using tenant subdomains.
 
-When using tenant subdomains with application-level authorization requests enabled, a return URL on the bare root domain (`https://yourapp.io/settings`) is rewritten to the tenant's subdomain (`https://acme.yourapp.io/settings`). Invalid values are dropped silently, so always have a default destination. `callbackData.returnUrl` is always absolute.
+When using tenant subdomains with application-level authorization requests enabled, a return URL on the bare root domain (`https://yourapp.io/settings`) is rewritten to the tenant's subdomain (`https://acme.yourapp.io/settings`). Invalid values are dropped silently, so always have a default destination. Valid values are returned as they were given, so a relative path stays relative and the browser resolves it against your public origin, even behind a reverse proxy.
 
 <br>
 

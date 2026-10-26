@@ -51,7 +51,8 @@ export function toAbsoluteUrl(request: HttpRequest, url: string, trustProxyHeade
  * domain. When application-level authorization requests are enabled, a root-domain URL is rewritten to the tenant's
  * subdomain.
  *
- * Returns the validated absolute URL, or `undefined` if it is missing, malformed, or not allowed.
+ * Returns the return URL as stored (relative paths stay relative), the rewritten absolute URL, or `undefined` if it is
+ * missing, malformed, or not allowed.
  *
  * @internal
  */
@@ -89,8 +90,11 @@ export function validateReturnUrl(
     }
     if (rootDomain && applicationAuthorizationRequestsEnabled && url.hostname === rootDomain) {
       url.hostname = `${tenantName}.${url.hostname}`;
+      return url.toString();
     }
-    return url.toString();
+    // Otherwise keep the original value, as nextjs-auth v5 does. A relative path stays relative so the browser resolves
+    // it against the public origin, which can differ from the host this server sees behind a reverse proxy.
+    return returnUrl;
   } catch {
     return undefined;
   }

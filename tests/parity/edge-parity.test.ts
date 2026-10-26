@@ -151,7 +151,8 @@ describe.each(PLATFORMS)('v5 parity edge cases [%s]', (platform) => {
     it.each([
       ['https:\\\\evil.com/x', undefined],
       ['https://app.example.com:8443/x', 'https://app.example.com:8443/x'],
-      ['https://APP.example.com/x', 'https://app.example.com/x'],
+      // Returned as given, like v5; the hostname still matched case-insensitively during validation.
+      ['https://APP.example.com/x', 'https://APP.example.com/x'],
     ])('validates return URL %s', async (returnUrl, expected) => {
       const auth = createWristbandAuth(queryParamConfig());
       const { callbackRequest } = await loginForCallback(

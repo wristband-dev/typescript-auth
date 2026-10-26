@@ -160,7 +160,10 @@ export interface UserInfo {
 export interface CallbackData extends TokenData {
   /** Custom state passed to `login()`. */
   customState?: Record<string, unknown>;
-  /** The validated, absolute return URL. Absent when none was provided or it failed validation. */
+  /**
+   * The validated return URL, as given at login (a relative path stays relative), or rewritten to the tenant subdomain
+   * when it pointed at the root domain. Absent when none was provided or it failed validation.
+   */
   returnUrl?: string;
   /** The tenant custom domain of the user's tenant, if any. */
   tenantCustomDomain?: string;
