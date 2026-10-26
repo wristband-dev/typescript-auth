@@ -364,7 +364,7 @@ Returns `null` while the access token is still valid. Otherwise returns new `Tok
 getLoginUrl(): Promise<string>;
 ```
 
-Returns your Login Endpoint URL from `loginUrl` or, with auto-configuration, from Wristband. It may contain the `{tenant_name}` placeholder. Useful in your own middleware, for example to redirect unauthenticated page requests to login.
+Returns your Login Endpoint URL from `loginUrl` or, with auto-configuration, from Wristband. It may contain the `{tenant_name}` placeholder, or be a path such as `/auth/login`. Useful in your own middleware, for example to redirect unauthenticated page requests to login.
 
 <br>
 

@@ -297,7 +297,10 @@ export class AuthService {
       try {
         await this.wristbandService.revokeRefreshToken(logoutConfig.refreshToken);
       } catch {
-        // Revocation failure must not block logout.
+        // Revocation failure must not block logout, but leave a trace (same message as nextjs-auth v5) so a revocation
+        // that always fails, e.g. from a wrong client secret, doesn't go unnoticed.
+        // eslint-disable-next-line no-console
+        console.debug('Revoking the refresh token failed during logout');
       }
     }
 

@@ -131,6 +131,7 @@ describe.each(PLATFORMS)('logout() [%s]', (platform) => {
     expect(fetchCallsTo(fetchMock, '/oauth2/revoke')[0]![1]!.body as string).toBe('token=rt');
 
     mockWristband({ revoke: { status: 400, body: { error: 'invalid_request' } } });
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
     const { location } = await runLogout(
       auth,
       platform,
@@ -138,6 +139,7 @@ describe.each(PLATFORMS)('logout() [%s]', (platform) => {
       { refreshToken: 'rt' }
     );
     expect(location).toBe(logoutUrl(`acme-${VANITY_DOMAIN}`));
+    expect(debug).toHaveBeenCalledWith('Revoking the refresh token failed during logout');
   });
 
   it('throws a TypeError when state exceeds 512 characters, before revoking', async () => {

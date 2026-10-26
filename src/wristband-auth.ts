@@ -59,8 +59,8 @@ export interface WristbandAuth {
 
   /**
    * Returns your application's Login Endpoint URL, from `AuthConfig.loginUrl` or auto-configuration. It may contain the
-   * `{tenant_name}` placeholder. Framework integrations use it, for example, to redirect unauthenticated page requests
-   * to login.
+   * `{tenant_name}` placeholder, or be a path such as `/auth/login`. Framework integrations use it, for example, to
+   * redirect unauthenticated page requests to login.
    *
    * @throws {WristbandError} `sdk_configuration_failed` or `sdk_configuration_invalid` when auto-configuration fails.
    */
