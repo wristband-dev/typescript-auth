@@ -380,7 +380,10 @@ export class AuthService {
       throw new WristbandError('unexpected_error', 'Unexpected Error', error instanceof Error ? error : undefined);
     }
 
-    return toTokenData(tokenResponse, this.config.getTokenExpirationBuffer());
+    // If Wristband doesn't issue a new refresh token, the current one stays valid (RFC 6749 section 6), so hand it back
+    // rather than leaving callers to overwrite their stored token with undefined.
+    const tokenData = toTokenData(tokenResponse, this.config.getTokenExpirationBuffer());
+    return { ...tokenData, refreshToken: tokenData.refreshToken ?? refreshToken };
   }
 
   private async resolveValidTenantCustomDomain(tenantCustomDomain: string): Promise<string> {

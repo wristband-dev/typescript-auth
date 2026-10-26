@@ -266,13 +266,12 @@ describe('refreshTokenIfExpired() v5 parity edge cases', () => {
     );
   });
 
-  it('omits refreshToken when the token response has none', async () => {
+  it('keeps the current refresh token when the token response has none (v5 returned undefined)', async () => {
     const withoutRefresh = { access_token: 'a', expires_in: 1800, id_token: 'i', token_type: 'bearer' };
     mockWristband({ token: { status: 200, body: withoutRefresh } });
     const auth = createWristbandAuth(queryParamConfig());
     const result = await auth.refreshTokenIfExpired('rt', Date.now() - 1000);
-    expect(result).not.toBeNull();
-    expect(Object.keys(result!)).not.toContain('refreshToken');
+    expect(result?.refreshToken).toBe('rt');
   });
 
   it('falls back to the default description when error_description is not a string', async () => {
