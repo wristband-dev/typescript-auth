@@ -72,3 +72,7 @@ jsconfig.json
 
 # Local bundles
 *.tgz
+
+# Local env files (e.g. e2e/.env.e2e.local)
+.env*.local
+**/.env*.local
