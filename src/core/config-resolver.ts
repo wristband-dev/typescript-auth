@@ -37,18 +37,32 @@ function assertPlaceholderPairing(
 }
 
 /**
- * Throws unless the URL is an absolute http(s) URL. The `{tenant_name}` placeholder is not valid in a hostname, so it is
- * swapped for a sample label before parsing.
+ * The `{tenant_name}` placeholder is not valid in a hostname, so it is swapped for a sample label before parsing.
  */
-function assertAbsoluteUrl(configName: string, url: string, createError: (message: string) => Error): void {
-  let protocol = '';
+function isAbsoluteHttpUrl(url: string): boolean {
   try {
-    protocol = new URL(url.replace(TENANT_PLACEHOLDER_REGEX, 'tenant')).protocol;
+    const { protocol } = new URL(url.replace(TENANT_PLACEHOLDER_REGEX, 'tenant'));
+    return protocol === 'https:' || protocol === 'http:';
   } catch {
-    // Fall through to the error below.
+    return false;
   }
-  if (protocol !== 'https:' && protocol !== 'http:') {
+}
+
+/** For URLs sent to Wristband (the OAuth redirect URI), which must be absolute. */
+function assertAbsoluteUrl(configName: string, url: string, createError: (message: string) => Error): void {
+  if (!isAbsoluteHttpUrl(url)) {
     throw createError(`The [${configName}] must be an absolute http(s) URL.`);
+  }
+}
+
+/**
+ * For URLs the SDK only redirects the browser to, which may also be a path on the app's own origin (`/auth/login`), as
+ * in nextjs-auth v5. Protocol-relative values (`//host`) are rejected because they can point at another host.
+ */
+function assertUrlOrPath(configName: string, url: string, createError: (message: string) => Error): void {
+  const isPath = url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\');
+  if (!isPath && !isAbsoluteHttpUrl(url)) {
+    throw createError(`The [${configName}] must be an absolute http(s) URL or a path starting with "/".`);
   }
 }
 
@@ -242,7 +256,7 @@ export class ConfigResolver {
       throw new TypeError('The [wristbandApplicationVanityDomain] config must have a value.');
     }
     if (this.authConfig.customApplicationLoginPageUrl) {
-      assertAbsoluteUrl(
+      assertUrlOrPath(
         'customApplicationLoginPageUrl',
         this.authConfig.customApplicationLoginPageUrl,
         (message) => new TypeError(message)
@@ -262,7 +276,7 @@ export class ConfigResolver {
     if (!redirectUri || isBlank(redirectUri)) {
       throw new TypeError('The [redirectUri] config must have a value when auto-configure is disabled.');
     }
-    assertAbsoluteUrl('loginUrl', loginUrl, (message) => new TypeError(message));
+    assertUrlOrPath('loginUrl', loginUrl, (message) => new TypeError(message));
     assertAbsoluteUrl('redirectUri', redirectUri, (message) => new TypeError(message));
     assertPlaceholderPosition('loginUrl', loginUrl);
     assertPlaceholderPosition('redirectUri', redirectUri);
@@ -273,7 +287,7 @@ export class ConfigResolver {
   private validatePartialUrlConfigs(): void {
     const { loginUrl, redirectUri } = this.authConfig;
     if (loginUrl) {
-      assertAbsoluteUrl('loginUrl', loginUrl, (message) => new TypeError(message));
+      assertUrlOrPath('loginUrl', loginUrl, (message) => new TypeError(message));
       assertPlaceholderPosition('loginUrl', loginUrl);
     }
     if (redirectUri) {
@@ -306,13 +320,13 @@ export class ConfigResolver {
       );
     }
     const invalidConfig = (message: string): Error => new WristbandError('sdk_configuration_invalid', message);
-    assertAbsoluteUrl('loginUrl', loginUrl, invalidConfig);
+    assertUrlOrPath('loginUrl', loginUrl, invalidConfig);
     assertAbsoluteUrl('redirectUri', redirectUri, invalidConfig);
     if (!this.authConfig.customApplicationLoginPageUrl && sdkConfig.customApplicationLoginPageUrl) {
-      assertAbsoluteUrl('customApplicationLoginPageUrl', sdkConfig.customApplicationLoginPageUrl, invalidConfig);
+      assertUrlOrPath('customApplicationLoginPageUrl', sdkConfig.customApplicationLoginPageUrl, invalidConfig);
     }
     if (!this.authConfig.loginUrl && sdkConfig.fallbackLoginUrl) {
-      assertAbsoluteUrl('fallbackLoginUrl', sdkConfig.fallbackLoginUrl, invalidConfig);
+      assertUrlOrPath('fallbackLoginUrl', sdkConfig.fallbackLoginUrl, invalidConfig);
     }
     if (this.authConfig.loginUrl || this.authConfig.redirectUri) {
       assertPlaceholderPairing(

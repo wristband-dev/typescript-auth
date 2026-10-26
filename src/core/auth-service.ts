@@ -28,6 +28,7 @@ import {
   getAppLevelLoginUrl,
   getLogoutPath,
   getTenantLevelAuthorizeUrl,
+  withQueryParams,
 } from '../utils/wristband-urls';
 import type { ConfigResolver } from './config-resolver';
 import type { WristbandService } from './wristband-service';
@@ -196,13 +197,13 @@ export class AuthService {
           );
     }
 
-    const tenantLoginUrl = new URL(rootDomain ? loginUrl.replace(TENANT_PLACEHOLDER_REGEX, tenantName) : loginUrl);
-    if (!rootDomain) {
-      tenantLoginUrl.searchParams.set('tenant_name', tenantName);
-    }
-    if (tenantCustomDomain) {
-      tenantLoginUrl.searchParams.set('tenant_custom_domain', tenantCustomDomain);
-    }
+    const tenantLoginUrl = withQueryParams(
+      rootDomain ? loginUrl.replace(TENANT_PLACEHOLDER_REGEX, tenantName) : loginUrl,
+      {
+        tenant_name: rootDomain ? undefined : tenantName,
+        tenant_custom_domain: tenantCustomDomain,
+      }
+    );
 
     // The login state cookie, if present, is cleared on every outcome, including errors thrown below.
     const loginStateCookie = findLoginStateCookie(request.getCookies(), paramState);
@@ -217,7 +218,7 @@ export class AuthService {
     const redirectRequired = (reason: CallbackFailureReason): CoreCallbackResult => ({
       type: 'redirect_required',
       reason,
-      redirectUrl: tenantLoginUrl.toString(),
+      redirectUrl: tenantLoginUrl,
     });
 
     if (!loginStateCookie) {

@@ -254,11 +254,11 @@ hapi and AdonisJS overwrite headers written to the raw Node response. Call the N
 | wristbandApplicationVanityDomain | string | Yes | No | The vanity domain of your Wristband application. |
 | applicationAuthorizationRequestsEnabled | boolean | No | Yes | When no tenant can be resolved during login, redirect to the Authorize Endpoint on the application vanity domain (Wristband handles tenant discovery). Defaults to `true`. When `false`, redirect to the application-level login page instead. |
 | autoConfigureEnabled | boolean | No | No | Fetch unset values from the Wristband SDK Auto-Configuration Endpoint. Defaults to `true`. When `false`, `loginUrl` and `redirectUri` are required. |
-| customApplicationLoginPageUrl | string | No | Yes | Your self-hosted application login (tenant discovery) page. Must be an absolute URL. |
+| customApplicationLoginPageUrl | string | No | Yes | Your self-hosted application login (tenant discovery) page. An absolute URL, or a path on your app such as `/discover`. |
 | dangerouslyDisableSecureCookies | boolean | No | No | Omit the `Secure` cookie attribute. Local development only. Defaults to `false`. |
 | isApplicationCustomDomainActive | boolean | No | Yes | Whether your application uses an application-level custom domain (changes the tenant domain separator from `-` to `.`). Defaults to `false`. |
 | loginStateSecret | string | No | No | A secret of at least 32 characters used to encrypt login state cookies. Defaults to `clientSecret`, so it is required when your client secret is shorter than 32 characters. |
-| loginUrl | string | Only if auto-configure is off | Yes | Your Login Endpoint URL (absolute). To use tenant subdomains, include `{tenant_name}` exactly once as the leftmost hostname label, e.g. `https://{tenant_name}.yourapp.io/auth/login`. The root domain (`yourapp.io`) and the non-tenant login URL (`https://yourapp.io/auth/login`) are derived from it. |
+| loginUrl | string | Only if auto-configure is off | Yes | Your Login Endpoint URL: absolute, or a path such as `/auth/login` (the SDK only redirects browsers to it). To use tenant subdomains, include `{tenant_name}` exactly once as the leftmost hostname label, e.g. `https://{tenant_name}.yourapp.io/auth/login`. The root domain (`yourapp.io`) and the non-tenant login URL (`https://yourapp.io/auth/login`) are derived from it. |
 | redirectUri | string | Only if auto-configure is off | Yes | Your Callback Endpoint URL (absolute). Must contain `{tenant_name}` if and only if `loginUrl` does. |
 | scopes | string[] | No | No | Defaults to `['openid', 'offline_access', 'email']`. |
 | tokenExpirationBuffer | number | No | No | Seconds subtracted from the access token lifetime so tokens refresh early. Defaults to `60`. |

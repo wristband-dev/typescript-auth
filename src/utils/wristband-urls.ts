@@ -83,12 +83,30 @@ export function getAppLevelLoginUrl(
   clientId: string,
   options: { customApplicationLoginPageUrl: string; returnUrl?: string | undefined }
 ): string {
-  const url = new URL(options.customApplicationLoginPageUrl || `https://${vanityDomain}/login`);
-  url.searchParams.set('client_id', clientId);
-  if (options.returnUrl && options.returnUrl.length <= STATE_PARAM_MAX_CHAR_LENGTH) {
-    url.searchParams.set('state', options.returnUrl);
+  const { customApplicationLoginPageUrl, returnUrl } = options;
+  return withQueryParams(customApplicationLoginPageUrl || `https://${vanityDomain}/login`, {
+    client_id: clientId,
+    state: returnUrl && returnUrl.length <= STATE_PARAM_MAX_CHAR_LENGTH ? returnUrl : undefined,
+  });
+}
+
+// Only used to parse relative URLs; never part of a result.
+const RELATIVE_URL_BASE = 'http://relative.invalid';
+
+/**
+ * Sets query params on an absolute URL or on a path such as `/auth/login`, keeping any existing query. A path stays a
+ * path, so the browser resolves it against the app's own origin. Params with no value are skipped.
+ *
+ * @internal
+ */
+export function withQueryParams(url: string, params: Record<string, string | undefined>): string {
+  const parsed = new URL(url, RELATIVE_URL_BASE);
+  for (const [name, value] of Object.entries(params)) {
+    if (value) {
+      parsed.searchParams.set(name, value);
+    }
   }
-  return url.toString();
+  return parsed.origin === RELATIVE_URL_BASE ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
 }
 
 /**
