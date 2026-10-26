@@ -48,7 +48,7 @@
     "clean": "rm -rf dist",
     "format": "prettier --write \"**/*.{ts,js}\"",
     "format:check": "prettier --check \"**/*.{ts,js}\"",
-    "lint": "eslint . && tsc --noEmit",
+    "lint": "eslint . && tsc --noEmit && tsc -p tsconfig.build.json --noEmit",
     "lint:fix": "eslint . --fix",
     "package": "npm run build && npm pack",
     "prepare": "husky",

@@ -31,9 +31,17 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
       - name: Install modules
         run: npm ci
+      - name: Verify
+        run: |
+          npm run format:check
+          npm run lint
+          npm test
       - name: Build
         run: npm run build
+      - name: Smoke test the build
+        run: node tests/runtime/smoke.js
       - name: Publish to npm
-        run: npm publish --access public --tag latest
+        # Prerelease versions (e.g. 1.0.0-rc.1) go to the "next" tag so they never become the default install.
+        run: npm publish --provenance --access public --tag ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -42,7 +42,7 @@ export default defineConfig(
   {
     files: ['tests/runtime/*.js'],
     languageOptions: {
-      globals: { Request: 'readonly', Response: 'readonly', console: 'readonly' },
+      globals: { Request: 'readonly', Response: 'readonly', URL: 'readonly', console: 'readonly' },
     },
     rules: { 'no-console': 'off' },
   },
