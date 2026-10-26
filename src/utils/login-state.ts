@@ -22,7 +22,12 @@ export function generateRandomString(byteLength: number): string {
 /** @internal */
 export function createLoginState(
   redirectUri: string,
-  config: { customState?: Record<string, unknown> | undefined; returnUrl?: string | undefined }
+  config: {
+    customState?: Record<string, unknown> | undefined;
+    returnUrl?: string | undefined;
+    tenantCustomDomain?: string | undefined;
+    tenantName?: string | undefined;
+  }
 ): LoginState {
   return {
     state: generateRandomString(32),
@@ -30,6 +35,8 @@ export function createLoginState(
     redirectUri,
     ...(config.returnUrl ? { returnUrl: config.returnUrl } : {}),
     ...(config.customState && Object.keys(config.customState).length > 0 ? { customState: config.customState } : {}),
+    ...(config.tenantCustomDomain ? { tenantCustomDomain: config.tenantCustomDomain } : {}),
+    ...(config.tenantName ? { tenantName: config.tenantName } : {}),
   };
 }
 

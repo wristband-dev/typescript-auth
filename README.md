@@ -320,11 +320,13 @@ Validates the login state, exchanges the authorization code for tokens, and fetc
 | refreshToken | string \| undefined | Present when the `offline_access` scope was requested. |
 | expiresAt | number | Access token expiry in ms since the epoch, minus `tokenExpirationBuffer`. |
 | expiresIn | number | Seconds until `expiresAt`. |
-| tenantName | string | The user's tenant. |
+| tenantName | string | The user's tenant name, for building login and logout URLs. See the note below. |
 | tenantCustomDomain | string \| undefined | The verified tenant custom domain, if one was used. |
 | returnUrl | string \| undefined | The validated return URL: a path such as `/settings`, or an absolute URL. See [Return URL Validation](#return-url-validation). |
 | customState | object \| undefined | From `login()`. |
 | userinfo | UserInfo | Claims from the Wristband UserInfo Endpoint (`userId`, `tenantId`, `applicationId`, `identityProviderName`, plus scope-dependent profile, email, phone, roles, and custom claims). |
+
+> **⚠️ Authorize with `userinfo.tenantId`, not `tenantName`.** `tenantName` and `tenantCustomDomain` come from the callback request, which passes through the user's browser. When the login targeted a specific tenant (a tenant subdomain, `tenant_name`, `tenant_custom_domain`, or a `LoginConfig` default), a callback for a different tenant is rejected with `invalid_login_state`. With application-level authorization requests the user picks the tenant at Wristband, so the SDK can't check it. Use these values for routing only.
 
 Wristband errors other than `login_required` throw a `WristbandError` with the OAuth error code.
 
