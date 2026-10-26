@@ -37,7 +37,8 @@ export class WristbandApiClient {
       body = text;
     }
 
-    if (!response.ok) {
+    // Judged by status, like nextjs-auth v5, rather than `ok`, so hand-built Response mocks behave the same way.
+    if (response.status >= 400) {
       throw new FetchError(response, body);
     }
     return body as T;

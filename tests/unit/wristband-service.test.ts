@@ -138,3 +138,17 @@ describe('WristbandService', () => {
     });
   });
 });
+
+describe('WristbandApiClient status handling', () => {
+  it('treats a 4xx/5xx status as an error even if a mocked response claims ok', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue({
+        ok: true,
+        status: 400,
+        text: () => Promise.resolve(JSON.stringify({ error: 'invalid_grant' })),
+      } as Response)
+    );
+    await expect(service().refreshToken('rt')).rejects.toBeInstanceOf(InvalidGrantError);
+  });
+});
