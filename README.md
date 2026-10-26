@@ -253,12 +253,12 @@ hapi and AdonisJS overwrite headers written to the raw Node response. Call the N
 | wristbandApplicationVanityDomain | string | Yes | No | The vanity domain of your Wristband application. |
 | applicationAuthorizationRequestsEnabled | boolean | No | Yes | When no tenant can be resolved during login, redirect to the Authorize Endpoint on the application vanity domain (Wristband handles tenant discovery). Defaults to `true`. When `false`, redirect to the application-level login page instead. |
 | autoConfigureEnabled | boolean | No | No | Fetch unset values from the Wristband SDK Auto-Configuration Endpoint. Defaults to `true`. When `false`, `loginUrl` and `redirectUri` are required. |
-| customApplicationLoginPageUrl | string | No | Yes | Your self-hosted application login (tenant discovery) page. |
+| customApplicationLoginPageUrl | string | No | Yes | Your self-hosted application login (tenant discovery) page. Must be an absolute URL. |
 | dangerouslyDisableSecureCookies | boolean | No | No | Omit the `Secure` cookie attribute. Local development only. Defaults to `false`. |
 | isApplicationCustomDomainActive | boolean | No | Yes | Whether your application uses an application-level custom domain (changes the tenant domain separator from `-` to `.`). Defaults to `false`. |
-| loginStateSecret | string | No | No | A secret of at least 32 characters used to encrypt login state cookies. Defaults to `clientSecret`. |
-| loginUrl | string | Only if auto-configure is off | Yes | Your Login Endpoint URL. To use tenant subdomains, include `{tenant_name}` exactly once as the leftmost hostname label, e.g. `https://{tenant_name}.yourapp.io/auth/login`. The root domain (`yourapp.io`) and the non-tenant login URL (`https://yourapp.io/auth/login`) are derived from it. |
-| redirectUri | string | Only if auto-configure is off | Yes | Your Callback Endpoint URL. Must contain `{tenant_name}` if and only if `loginUrl` does. |
+| loginStateSecret | string | No | No | A secret of at least 32 characters used to encrypt login state cookies. Defaults to `clientSecret`, so it is required when your client secret is shorter than 32 characters. |
+| loginUrl | string | Only if auto-configure is off | Yes | Your Login Endpoint URL (absolute). To use tenant subdomains, include `{tenant_name}` exactly once as the leftmost hostname label, e.g. `https://{tenant_name}.yourapp.io/auth/login`. The root domain (`yourapp.io`) and the non-tenant login URL (`https://yourapp.io/auth/login`) are derived from it. |
+| redirectUri | string | Only if auto-configure is off | Yes | Your Callback Endpoint URL (absolute). Must contain `{tenant_name}` if and only if `loginUrl` does. |
 | scopes | string[] | No | No | Defaults to `['openid', 'offline_access', 'email']`. |
 | tokenExpirationBuffer | number | No | No | Seconds subtracted from the access token lifetime so tokens refresh early. Defaults to `60`. |
 | trustProxyHeaders | boolean | No | No | Read the request host from the first `X-Forwarded-Host` value. Defaults to `false`. Only enable behind a reverse proxy that sets or overwrites that header. |
@@ -285,6 +285,8 @@ Builds the redirect to Wristband and stores the login state (PKCE verifier, stat
 
 Supported query parameters: `tenant_name`, `tenant_custom_domain`, `return_url`, `login_hint`, `idp_hint`. Duplicates throw a `TypeError`.
 
+Tenant names must be a valid DNS label (letters, digits, and inner hyphens) and tenant custom domains a valid hostname. Other values are ignored, as if they were not provided, so a crafted link like `?tenant_name=evil.com%23` can't redirect users away from Wristband. The same rule applies to `LoginConfig` and `LogoutConfig` values.
+
 **Which domain is used for the Authorize URL** (first match wins):
 
 1. `tenant_custom_domain` query parameter, if Wristband confirms it is a verified custom domain of your application
@@ -300,7 +302,7 @@ callback(req: NodeRequest, res: NodeResponse): Promise<NodeCallbackResult>;
 callback<R extends Request>(request: R, resolveRedirectUrl: (request: R, data: CallbackData) => string | Promise<string>): Promise<WebCallbackResult>;
 ```
 
-Validates the login state, exchanges the authorization code for tokens, and fetches userinfo. The login state cookie is cleared on every outcome.
+Validates the login state, exchanges the authorization code for tokens, and fetches userinfo. The login state cookie is cleared on every outcome. On Node this includes errors: the cookie deletion and no-cache headers are written to `res` before the error is thrown.
 
 - **Node:** `{ type: 'completed', callbackData }` or `{ type: 'redirect_required', reason, redirectUrl }`. Redirect to `redirectUrl` (your Login Endpoint) when required.
 - **Web:** both outcomes include a ready-made 302 `response`. On `completed`, it redirects to the URL returned by `resolveRedirectUrl` (an absolute URL or a path resolved against the request origin). `resolveRedirectUrl` is not called when a redirect is required.
@@ -381,6 +383,8 @@ When using tenant subdomains with application-level authorization requests enabl
 |---|---|
 | `WristbandError` | Wristband or configuration errors. Fields: `code`, `errorDescription`, `originalError`. Codes include `invalid_refresh_token`, `unexpected_error`, `missing_tenant_name`, `missing_tenant_subdomain`, `sdk_configuration_failed`, `sdk_configuration_invalid`, and OAuth error codes returned by Wristband. |
 | `TypeError` | Invalid configuration or arguments: duplicate query parameters, oversized or non-serializable `customState`, an invalid `resolveRedirectUrl`, or an unsupported request object. |
+
+Every other failure, including network errors and invalid responses from Wristband, is reported as a `WristbandError` with code `unexpected_error` and the cause in `originalError`. `instanceof WristbandError` works even when your code and an adapter load different builds (ESM and CommonJS) of this package.
 
 Calls to Wristband are retried up to 3 times on network errors and 5xx responses.
 
