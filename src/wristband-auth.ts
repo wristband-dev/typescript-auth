@@ -52,8 +52,7 @@ export interface WristbandAuth {
    * Refreshes the access token if it has expired.
    *
    * @param expiresAt - Access token expiration in milliseconds since the Unix epoch.
-   * @returns New token data, or `null` if the access token has not expired. `refreshToken` is the new refresh token, or
-   *   the one passed in when Wristband didn't issue a new one, so it can always be stored as-is.
+   * @returns New token data, or `null` if the access token has not expired.
    * @throws {WristbandError} `invalid_refresh_token` when the refresh token is rejected, or `unexpected_error`.
    */
   refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null>;

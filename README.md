@@ -356,7 +356,7 @@ Revokes the refresh token (failures don't block logout) and redirects to the Wri
 refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null>;
 ```
 
-Returns `null` while the access token is still valid. Otherwise returns new `TokenData` (`accessToken`, `idToken`, `refreshToken`, `expiresAt`, `expiresIn`). When Wristband doesn't issue a new refresh token, `refreshToken` is the one you passed in, so you can always store the result as-is. Throws a `WristbandError` with code `invalid_refresh_token` when Wristband rejects the refresh token (the user must log in again), or `unexpected_error` after transient failures are retried.
+Returns `null` while the access token is still valid. Otherwise returns new `TokenData` (`accessToken`, `idToken`, `refreshToken`, `expiresAt`, `expiresIn`). Throws a `WristbandError` with code `invalid_refresh_token` when Wristband rejects the refresh token (the user must log in again), or `unexpected_error` after transient failures are retried.
 
 ### getLoginUrl()
 
