@@ -48,11 +48,6 @@ export type CoreCallbackResult =
   | { type: 'completed'; callbackData: CallbackData }
   | { type: 'redirect_required'; reason: CallbackFailureReason; redirectUrl: string };
 
-/** True when nothing was stored at login, or when the values match (DNS names are case-insensitive). */
-function sameDomainName(stored: string | undefined, actual: string): boolean {
-  return !stored || stored.toLowerCase() === actual.toLowerCase();
-}
-
 function toTokenData(tokenResponse: TokenResponse, tokenExpirationBuffer: number): TokenData {
   const expiresIn = tokenResponse.expires_in - tokenExpirationBuffer;
   return {
@@ -112,20 +107,7 @@ export class AuthService {
       };
     }
 
-    // Remember which tenant the Authorize URL targets (same precedence as getTenantLevelAuthorizeUrl), so the callback
-    // can reject a tenant that was swapped in the callback URL. Application-level logins have no tenant yet.
-    const boundTenant = tenantCustomDomain
-      ? { tenantCustomDomain }
-      : tenantName
-        ? { tenantName }
-        : defaultTenantCustomDomain
-          ? { tenantCustomDomain: defaultTenantCustomDomain }
-          : { tenantName: defaultTenantName };
-    const loginState = createLoginState(redirectUri, {
-      customState: loginConfig.customState,
-      returnUrl,
-      ...boundTenant,
-    });
+    const loginState = createLoginState(redirectUri, { customState: loginConfig.customState, returnUrl });
     const encryptedLoginState = await encryptLoginState(loginState, this.config.getLoginStateSecret());
     const setCookies = buildLoginStateCookies(
       request.getCookies(),
@@ -227,14 +209,6 @@ export class AuthService {
     }
     const loginState = await decryptLoginState(loginStateCookie.value, this.config.getLoginStateSecret());
     if (loginState?.state !== paramState) {
-      return redirectRequired('invalid_login_state');
-    }
-    // The callback URL passes through the user's browser, so its tenant must match the one the login was sent to.
-    // Cookies from application-level logins, or from before this check existed, have no tenant to compare.
-    if (
-      !sameDomainName(loginState.tenantName, tenantName) ||
-      (!!tenantCustomDomain && !sameDomainName(loginState.tenantCustomDomain, tenantCustomDomain))
-    ) {
       return redirectRequired('invalid_login_state');
     }
 

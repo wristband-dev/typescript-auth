@@ -327,7 +327,7 @@ Validates the login state, exchanges the authorization code for tokens, and fetc
 | customState | object \| undefined | From `login()`. |
 | userinfo | UserInfo | Claims from the Wristband UserInfo Endpoint (`userId`, `tenantId`, `applicationId`, `identityProviderName`, plus scope-dependent profile, email, phone, roles, and custom claims). |
 
-> **⚠️ Authorize with `userinfo.tenantId`, not `tenantName`.** `tenantName` and `tenantCustomDomain` come from the callback request, which passes through the user's browser. When the login targeted a specific tenant (a tenant subdomain, `tenant_name`, `tenant_custom_domain`, or a `LoginConfig` default), a callback for a different tenant is rejected with `invalid_login_state`. With application-level authorization requests the user picks the tenant at Wristband, so the SDK can't check it. Use these values for routing only.
+> **⚠️ Authorize with `userinfo.tenantId`, not `tenantName`.** `tenantName` and `tenantCustomDomain` come from the callback request, which passes through the user's browser. Use them for routing only.
 
 Wristband errors other than `login_required` throw a `WristbandError` with the OAuth error code.
 

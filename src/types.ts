@@ -168,9 +168,9 @@ export interface CallbackData extends TokenData {
   /** The tenant custom domain of the user's tenant, if any. */
   tenantCustomDomain?: string;
   /**
-   * The name of the user's tenant, for building login and logout URLs. It comes from the callback request; when the
-   * login targeted a specific tenant, a callback for a different tenant is rejected. For application-level logins it
-   * can't be checked, so authorize access with `userinfo.tenantId` (or the access token's tenant claim), not this.
+   * The name of the user's tenant, for building login and logout URLs. It comes from the callback request, which passes
+   * through the user's browser, so authorize access with `userinfo.tenantId` (or the access token's tenant claim), not
+   * this.
    */
   tenantName: string;
   /** Claims from the Wristband UserInfo Endpoint. */
@@ -242,10 +242,6 @@ export interface LoginState {
   redirectUri: string;
   returnUrl?: string;
   state: string;
-  /** The tenant custom domain the login was sent to, so the callback can't claim a different one. */
-  tenantCustomDomain?: string;
-  /** The tenant name the login was sent to, so the callback can't claim a different one. */
-  tenantName?: string;
 }
 
 /** @internal */
