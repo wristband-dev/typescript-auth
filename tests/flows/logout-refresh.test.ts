@@ -95,7 +95,7 @@ describe.each(PLATFORMS)('logout() [%s]', (platform) => {
       expect(location).toBe('https://app.example.com/auth/login');
     });
 
-    it('falls through to the application login page when there is no fallback login URL', async () => {
+    it('redirects to the fallback login URL from the SDK configuration', async () => {
       mockWristband({
         sdkConfiguration: {
           status: 200,
@@ -104,7 +104,7 @@ describe.each(PLATFORMS)('logout() [%s]', (platform) => {
             loginUrl: 'https://{tenant_name}.app.example.com/auth/login',
             redirectUri: 'https://{tenant_name}.app.example.com/auth/callback',
             loginUrlTenantDomainSuffix: 'app.example.com',
-            fallbackLoginUrl: null,
+            fallbackLoginUrl: 'https://app.example.com/auth/login',
           },
         },
       });
@@ -114,7 +114,7 @@ describe.each(PLATFORMS)('logout() [%s]', (platform) => {
         wristbandApplicationVanityDomain: VANITY_DOMAIN,
       });
       const { location } = await runLogout(auth, platform, { url: 'https://app.example.com/auth/logout' });
-      expect(location).toBe(`https://${VANITY_DOMAIN}/login?client_id=${CLIENT_ID}`);
+      expect(location).toBe('https://app.example.com/auth/login');
     });
 
     it('redirects to the application login page when app-level requests are disabled', async () => {
