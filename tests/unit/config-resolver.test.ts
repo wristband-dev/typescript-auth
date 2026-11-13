@@ -205,9 +205,11 @@ describe('ConfigResolver', () => {
       await expect(discoverWristbandAuth(autoConfig())).rejects.toThrow(
         'The [redirectUri] must be an absolute http(s) URL.'
       );
-      await expect(discoverWristbandAuth(queryParamConfig())).rejects.toThrow(
-        new TypeError('Cannot preload configs when autoConfigureEnabled is false. Use createWristbandAuth() instead.')
-      );
+      await expect(discoverWristbandAuth(queryParamConfig())).rejects.toMatchObject({
+        name: 'WristbandError',
+        code: 'auto_configure_disabled',
+        message: 'Cannot preload configs when autoConfigureEnabled is false. Use createWristbandAuth() instead.',
+      });
     });
 
     it('wraps fetch failures and retries on the next call', async () => {

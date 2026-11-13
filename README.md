@@ -97,7 +97,7 @@ export const wristbandAuth = createWristbandAuth({
 
 With auto-configuration (the default), `loginUrl`, `redirectUri`, and the other application settings are fetched from Wristband the first time an auth method is called, then cached. Values you pass explicitly always take precedence. See [Auth Configuration Options](#auth-configuration-options).
 
-To fetch the configuration at startup instead, so a misconfiguration fails fast, use `discoverWristbandAuth()`. It takes the same options and requires auto-configuration:
+To fetch the configuration at startup instead, so a misconfiguration fails fast, use `discoverWristbandAuth()`. It takes the same options and requires auto-configuration (otherwise it throws a `WristbandError` with code `auto_configure_disabled`):
 
 ```typescript
 export const wristbandAuth = await discoverWristbandAuth({
@@ -402,7 +402,7 @@ When using tenant subdomains with application-level authorization requests enabl
 
 | Error | When |
 |---|---|
-| `WristbandError` | Wristband or configuration errors. Fields: `code`, `errorDescription`, `originalError`. Codes include `invalid_refresh_token`, `unexpected_error`, `missing_tenant_name`, `missing_tenant_subdomain`, `sdk_configuration_failed`, `sdk_configuration_invalid`, and OAuth error codes returned by Wristband. |
+| `WristbandError` | Wristband or configuration errors. Fields: `code`, `errorDescription`, `originalError`. Codes include `invalid_refresh_token`, `unexpected_error`, `missing_tenant_name`, `missing_tenant_subdomain`, `sdk_configuration_failed`, `sdk_configuration_invalid`, `auto_configure_disabled` (from `discoverWristbandAuth()`), and OAuth error codes returned by Wristband. |
 | `TypeError` | Invalid configuration or arguments: duplicate query parameters, oversized or non-serializable `customState`, an invalid `resolveRedirectUrl`, or an unsupported request object. |
 
 Every other failure, including network errors and invalid responses from Wristband, is reported as a `WristbandError` with code `unexpected_error` and the cause in `originalError`. `instanceof WristbandError` works even when your code and an adapter load different builds (ESM and CommonJS) of this package.

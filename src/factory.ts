@@ -21,9 +21,9 @@ export function createWristbandAuth(authConfig: AuthConfig): WristbandAuth {
  * Creates a {@link WristbandAuth} instance and fetches the SDK configuration from the Wristband SDK Auto-Configuration
  * Endpoint right away, so configuration problems surface at startup instead of on the first auth call.
  *
- * @throws {TypeError} When the configuration is invalid or `autoConfigureEnabled` is `false`.
- * @throws {WristbandError} `sdk_configuration_failed` or `sdk_configuration_invalid` when the SDK configuration can't
- *   be fetched or is invalid.
+ * @throws {TypeError} When the configuration is invalid.
+ * @throws {WristbandError} `auto_configure_disabled` when `autoConfigureEnabled` is `false`, or
+ *   `sdk_configuration_failed` / `sdk_configuration_invalid` when the SDK configuration can't be fetched or is invalid.
  */
 export async function discoverWristbandAuth(authConfig: AuthConfig): Promise<WristbandAuth> {
   const { auth, configResolver } = create(authConfig);

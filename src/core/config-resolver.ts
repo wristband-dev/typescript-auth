@@ -212,7 +212,9 @@ export class ConfigResolver {
   /** Fetches and validates the SDK configuration now instead of on first use. */
   async preloadSdkConfig(): Promise<void> {
     if (!this.getAutoConfigureEnabled()) {
-      throw new TypeError(
+      // A WristbandError rather than a TypeError, as in express-auth 7.0.
+      throw new WristbandError(
+        'auto_configure_disabled',
         'Cannot preload configs when autoConfigureEnabled is false. Use createWristbandAuth() instead.'
       );
     }
