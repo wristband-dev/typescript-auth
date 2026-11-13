@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { discoverWristbandAuth } from '../../src';
 import { ConfigResolver } from '../../src/core/config-resolver';
 import { WristbandService } from '../../src/core/wristband-service';
 import type { AuthConfig } from '../../src/types';
@@ -188,6 +189,25 @@ describe('ConfigResolver', () => {
       await Promise.all([resolver.getLoginUrl(), resolver.getRedirectUri(), resolver.getTenantRootDomain()]);
       expect(fetchCallsTo(fetchMock, '/sdk-configuration')).toHaveLength(1);
       expect(fetchCallsTo(fetchMock, `/clients/${CLIENT_ID}/sdk-configuration`)).toHaveLength(1);
+    });
+
+    it('fetches the SDK configuration up front with discoverWristbandAuth()', async () => {
+      const fetchMock = mockWristband();
+      const auth = await discoverWristbandAuth(autoConfig());
+      expect(fetchCallsTo(fetchMock, '/sdk-configuration')).toHaveLength(1);
+
+      await expect(auth.getLoginUrl()).resolves.toBe(SDK_CONFIGURATION.loginUrl);
+      expect(fetchCallsTo(fetchMock, '/sdk-configuration')).toHaveLength(1);
+    });
+
+    it('fails discoverWristbandAuth() at startup when the SDK configuration is invalid or disabled', async () => {
+      mockWristband({ sdkConfiguration: { status: 200, body: { ...SDK_CONFIGURATION, redirectUri: 'callback' } } });
+      await expect(discoverWristbandAuth(autoConfig())).rejects.toThrow(
+        'The [redirectUri] must be an absolute http(s) URL.'
+      );
+      await expect(discoverWristbandAuth(queryParamConfig())).rejects.toThrow(
+        new TypeError('Cannot preload configs when autoConfigureEnabled is false. Use createWristbandAuth() instead.')
+      );
     });
 
     it('wraps fetch failures and retries on the next call', async () => {

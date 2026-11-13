@@ -97,6 +97,16 @@ export const wristbandAuth = createWristbandAuth({
 
 With auto-configuration (the default), `loginUrl`, `redirectUri`, and the other application settings are fetched from Wristband the first time an auth method is called, then cached. Values you pass explicitly always take precedence. See [Auth Configuration Options](#auth-configuration-options).
 
+To fetch the configuration at startup instead, so a misconfiguration fails fast, use `discoverWristbandAuth()`. It takes the same options and requires auto-configuration:
+
+```typescript
+export const wristbandAuth = await discoverWristbandAuth({
+  clientId: process.env.WRISTBAND_CLIENT_ID!,
+  clientSecret: process.env.WRISTBAND_CLIENT_SECRET!,
+  wristbandApplicationVanityDomain: 'auth.yourapp.io',
+});
+```
+
 > **⚠️ Secure cookies on localhost:** login state cookies are `Secure` by default. Most browsers send them to `http://localhost`, but Safari does not. Set `dangerouslyDisableSecureCookies: true` only for local development.
 
 ### 2) Add Auth Endpoints

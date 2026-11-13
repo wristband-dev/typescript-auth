@@ -1,5 +1,5 @@
 export { WristbandError } from './errors';
-export { createWristbandAuth } from './factory';
+export { createWristbandAuth, discoverWristbandAuth } from './factory';
 export type {
   AuthConfig,
   CallbackData,

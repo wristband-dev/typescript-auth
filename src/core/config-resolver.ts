@@ -209,6 +209,16 @@ export class ConfigResolver {
   //  AUTO-CONFIGURATION
   // ////////////////////////////////////
 
+  /** Fetches and validates the SDK configuration now instead of on first use. */
+  async preloadSdkConfig(): Promise<void> {
+    if (!this.getAutoConfigureEnabled()) {
+      throw new TypeError(
+        'Cannot preload configs when autoConfigureEnabled is false. Use createWristbandAuth() instead.'
+      );
+    }
+    await this.loadSdkConfig();
+  }
+
   private async loadSdkConfig(): Promise<SdkConfiguration> {
     this.sdkConfigPromise ??= this.fetchSdkConfig().catch((error: unknown) => {
       // Reset so the next call can retry.
