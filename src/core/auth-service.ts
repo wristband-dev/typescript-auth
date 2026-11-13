@@ -326,10 +326,12 @@ export class AuthService {
     if (!refreshToken || typeof refreshToken !== 'string') {
       throw new TypeError('Refresh token must be a valid string');
     }
-    if (!expiresAt || expiresAt < 0) {
-      throw new TypeError('The expiresAt field must be an integer greater than 0');
+    // Same checks as express-auth: 0 is a valid expiration in the past, so the token is refreshed.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JavaScript callers can pass null/undefined
+    if (expiresAt === undefined || expiresAt === null || expiresAt < 0) {
+      throw new TypeError('The expiresAt field must be an integer greater than or equal to 0');
     }
-    if (Date.now() <= expiresAt) {
+    if (Date.now() < expiresAt) {
       return null;
     }
 

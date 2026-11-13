@@ -163,14 +163,14 @@ describe('refreshTokenIfExpired()', () => {
   it('returns null when the token has not expired', async () => {
     const fetchMock = mockWristband();
     const auth = createWristbandAuth(queryParamConfig());
-    await expect(auth.refreshTokenIfExpired('rt', 10_000_000)).resolves.toBeNull();
+    await expect(auth.refreshTokenIfExpired('rt', 10_000_001)).resolves.toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('refreshes an expired token', async () => {
+  it.each([10_000_000, 0])('refreshes a token that expired at %j', async (expiresAt) => {
     const fetchMock = mockWristband();
     const auth = createWristbandAuth(queryParamConfig());
-    await expect(auth.refreshTokenIfExpired('rt', 9_999_999)).resolves.toEqual({
+    await expect(auth.refreshTokenIfExpired('rt', expiresAt)).resolves.toEqual({
       accessToken: 'access-token',
       expiresAt: 10_000_000 + 1740 * 1000,
       expiresIn: 1740,
@@ -184,11 +184,14 @@ describe('refreshTokenIfExpired()', () => {
 
   it.each([
     ['', 1, 'Refresh token must be a valid string'],
-    ['rt', 0, 'The expiresAt field must be an integer greater than 0'],
-    ['rt', -1, 'The expiresAt field must be an integer greater than 0'],
+    ['rt', -1, 'The expiresAt field must be an integer greater than or equal to 0'],
+    ['rt', undefined, 'The expiresAt field must be an integer greater than or equal to 0'],
+    ['rt', null, 'The expiresAt field must be an integer greater than or equal to 0'],
   ])('throws a TypeError for invalid arguments (%j, %j)', async (refreshToken, expiresAt, message) => {
     const auth = createWristbandAuth(queryParamConfig());
-    await expect(auth.refreshTokenIfExpired(refreshToken, expiresAt)).rejects.toThrow(new TypeError(message));
+    await expect(auth.refreshTokenIfExpired(refreshToken, expiresAt as unknown as number)).rejects.toThrow(
+      new TypeError(message)
+    );
   });
 
   it.each([
