@@ -186,6 +186,17 @@ export class AuthService {
       invalidParam('tenant_custom_domain')
     );
 
+    // The login state cookie, if present, is cleared on every outcome, including errors thrown below.
+    const loginStateCookie = findLoginStateCookie(request.getCookies(), paramState);
+    if (loginStateCookie) {
+      setCookies.push(
+        buildClearLoginStateCookie(
+          loginStateCookie.name,
+          this.getCookieSettings(applicationAuthorizationRequestsEnabled, rootDomain)
+        )
+      );
+    }
+
     const tenantCustomDomain = await this.resolveValidTenantCustomDomain(tenantCustomDomainParam);
     const tenantName = resolveTenantName(request, rootDomain, trustProxyHeaders);
     if (!tenantName) {
@@ -205,16 +216,6 @@ export class AuthService {
       }
     );
 
-    // The login state cookie, if present, is cleared on every outcome, including errors thrown below.
-    const loginStateCookie = findLoginStateCookie(request.getCookies(), paramState);
-    if (loginStateCookie) {
-      setCookies.push(
-        buildClearLoginStateCookie(
-          loginStateCookie.name,
-          this.getCookieSettings(applicationAuthorizationRequestsEnabled, rootDomain)
-        )
-      );
-    }
     const redirectRequired = (reason: CallbackFailureReason): CoreCallbackResult => ({
       type: 'redirect_required',
       reason,
@@ -393,10 +394,10 @@ export class AuthService {
     }
     try {
       return (await this.wristbandService.validateTenantCustomDomain(tenantCustomDomain)) ? tenantCustomDomain : '';
-    } catch {
-      // If Wristband can't confirm the domain (after retries), treat it as unverified and fall through to the next
-      // domain in the precedence order rather than failing the whole request.
-      return '';
+    } catch (error: unknown) {
+      // If Wristband can't confirm the domain (after retries), fail rather than fall through: the next domain in the
+      // precedence order could be the wrong tenant or the wrong Wristband logout URL.
+      throw new WristbandError('unexpected_error', 'Unexpected Error', error instanceof Error ? error : undefined);
     }
   }
 

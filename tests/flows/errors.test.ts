@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createWristbandAuth, WristbandError } from '../../src';
 import { InvalidGrantError } from '../../src/errors';
 import { queryParamConfig } from '../helpers/config';
-import { fetchCallsTo, mockWristband, VANITY_DOMAIN } from '../helpers/mock-wristband';
+import { fetchCallsTo, mockWristband } from '../helpers/mock-wristband';
 import { loginForCallback, PLATFORMS, runCallback, runLogin, runLogout } from '../helpers/platform';
 
 describe('WristbandError', () => {
@@ -29,25 +29,34 @@ describe.each(PLATFORMS)('internal errors are not exposed [%s]', (platform) => {
     vi.useRealTimers();
   });
 
-  it('treats a tenant custom domain as unverified when Wristband cannot validate it', async () => {
+  it('wraps a failed tenant custom domain validation in WristbandError', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const { callbackRequest } = await loginForCallback(
+      createWristbandAuth(queryParamConfig()),
+      platform,
+      { url: 'https://app.example.com/auth/login?tenant_name=acme' },
+      'https://app.example.com/auth/callback?tenant_name=acme&tenant_custom_domain=auth.acme.com'
+    );
     const fetchMock = mockWristband({ validate: { status: 503 } });
     const auth = createWristbandAuth(queryParamConfig());
 
-    const login = runLogin(auth, platform, {
-      url: 'https://app.example.com/auth/login?tenant_name=acme&tenant_custom_domain=auth.acme.com',
-    });
+    const outcomes = [
+      runLogin(auth, platform, {
+        url: 'https://app.example.com/auth/login?tenant_name=acme&tenant_custom_domain=auth.acme.com',
+      }),
+      runCallback(auth, platform, callbackRequest),
+      runLogout(auth, platform, {
+        url: 'https://app.example.com/auth/logout?tenant_name=acme&tenant_custom_domain=auth.acme.com',
+      }),
+    ].map((outcome) => outcome.then(() => undefined).catch((e: unknown) => e));
     await vi.runAllTimersAsync();
-    expect(new URL((await login).location).host).toBe(`acme-${VANITY_DOMAIN}`);
 
-    const logout = runLogout(auth, platform, {
-      url: 'https://app.example.com/auth/logout?tenant_name=acme&tenant_custom_domain=auth.acme.com',
-    });
-    await vi.runAllTimersAsync();
-    expect(new URL((await logout).location).host).toBe(`acme-${VANITY_DOMAIN}`);
-
-    // 3 attempts each for login and logout.
-    expect(fetchCallsTo(fetchMock, '/custom-domains/validate')).toHaveLength(6);
+    for (const error of await Promise.all(outcomes)) {
+      expect(error).toBeInstanceOf(WristbandError);
+      expect(error).toMatchObject({ code: 'unexpected_error' });
+    }
+    // 3 attempts each for login, callback and logout.
+    expect(fetchCallsTo(fetchMock, '/custom-domains/validate')).toHaveLength(9);
   });
 
   it('wraps a userinfo failure in WristbandError', async () => {

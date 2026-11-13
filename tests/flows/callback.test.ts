@@ -493,6 +493,12 @@ describe('callback() [node only]', () => {
         CALLBACK_URL,
         'unexpected_error',
       ],
+      [
+        'Wristband cannot validate the tenant custom domain',
+        { validate: { status: 503 } },
+        `${CALLBACK_URL}&tenant_custom_domain=auth.acme.com`,
+        'unexpected_error',
+      ],
     ])(
       'still clears the login state cookie and sets no-cache headers when %s',
       async (_, options, callbackUrl, code) => {
