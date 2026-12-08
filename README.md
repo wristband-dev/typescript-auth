@@ -107,6 +107,8 @@ export const wristbandAuth = await discoverWristbandAuth({
 });
 ```
 
+> **⚠️ Cloudflare Workers and other edge runtimes:** `discoverWristbandAuth()` makes a network request, and Cloudflare Workers don't allow network requests at module scope (the Worker fails to start with "Disallowed operation called within global scope"). Use `createWristbandAuth()` at module scope there; it fetches the configuration on the first request. Local dev servers such as `vite dev` may not enforce this rule, so test with `wrangler dev` too.
+
 > **⚠️ Secure cookies on localhost:** login state cookies are `Secure` by default. Most browsers send them to `http://localhost`, but Safari does not. Set `dangerouslyDisableSecureCookies: true` only for local development.
 
 ### 2) Add Auth Endpoints
