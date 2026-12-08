@@ -112,6 +112,10 @@ export class WristbandAuthImpl implements WristbandAuth {
   login(request: Request, config?: LoginConfig): Promise<Response>;
   async login(first: unknown, second?: unknown, third?: unknown): Promise<string | Response> {
     const args = parseArgs<LoginConfig>('login', first, second, third);
+    if (args.platform === 'node') {
+      // Like v5's Pages Router, the no-cache headers are set first, so they are on the response even if login throws.
+      writeNodeAuthHeaders(args.response, []);
+    }
     const { redirectUrl, setCookies } = await this.authService.login(args.request, args.option);
     if (args.platform === 'node') {
       writeNodeAuthHeaders(args.response, setCookies);
@@ -169,9 +173,12 @@ export class WristbandAuthImpl implements WristbandAuth {
   logout(request: Request, config?: LogoutConfig): Promise<Response>;
   async logout(first: unknown, second?: unknown, third?: unknown): Promise<string | Response> {
     const args = parseArgs<LogoutConfig>('logout', first, second, third);
+    if (args.platform === 'node') {
+      // Set first, like login, so the no-cache headers are on the response even if logout throws.
+      writeNodeAuthHeaders(args.response, []);
+    }
     const redirectUrl = await this.authService.logout(args.request, args.option);
     if (args.platform === 'node') {
-      writeNodeAuthHeaders(args.response, []);
       return redirectUrl;
     }
     return createWebRedirectResponse(redirectUrl, []);

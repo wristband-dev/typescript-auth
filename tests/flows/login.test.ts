@@ -294,3 +294,28 @@ describe('login() [node only]', () => {
     expect(setCookies).toHaveLength(2);
   });
 });
+
+describe('login() and logout() [node] no-cache headers on errors', () => {
+  it('sets the no-cache headers when login throws', async () => {
+    mockWristband();
+    const auth = createWristbandAuth(queryParamConfig());
+    const res = new MockNodeResponse();
+    const req = createNodeRequest({ url: 'https://app.example.com/auth/login?tenant_name=a&tenant_name=b' });
+
+    await expect(auth.login(req, res)).rejects.toThrow(TypeError);
+    expect(res.getHeader('cache-control')).toBe('no-store');
+    expect(res.getHeader('pragma')).toBe('no-cache');
+    expect(res.getSetCookies()).toEqual([]);
+  });
+
+  it('sets the no-cache headers when logout throws', async () => {
+    mockWristband();
+    const auth = createWristbandAuth(queryParamConfig());
+    const res = new MockNodeResponse();
+    const req = createNodeRequest({ url: 'https://app.example.com/auth/logout' });
+
+    await expect(auth.logout(req, res, { state: 'x'.repeat(513) })).rejects.toThrow(TypeError);
+    expect(res.getHeader('cache-control')).toBe('no-store');
+    expect(res.getHeader('pragma')).toBe('no-cache');
+  });
+});
