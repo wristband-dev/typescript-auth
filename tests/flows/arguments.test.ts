@@ -68,7 +68,9 @@ describe('overload types', () => {
     });
 
     // Real Node.js types satisfy the structural Node types.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- type-only stand-in
     const incoming = {} as IncomingMessage;
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- type-only stand-in
     const server = {} as ServerResponse;
     expectTypeOf(auth.login(incoming, server)).toEqualTypeOf<Promise<string>>();
 

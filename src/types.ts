@@ -55,7 +55,11 @@ export interface AuthConfig {
 export interface LoginConfig {
   /** Custom state data (JSON-serializable) stored in the login state cookie and returned in the callback data. */
   customState?: Record<string, unknown>;
-  /** Tenant custom domain to use when one cannot be resolved from the `tenant_custom_domain` query parameter. */
+  /**
+   * Tenant custom domain to use when one cannot be resolved from the `tenant_custom_domain` query parameter. This value
+   * must come from your application, not from the incoming request. The SDK doesn't validate it against your Wristband
+   * application.
+   */
   defaultTenantCustomDomain?: string;
   /** Tenant name to use when one cannot be resolved from the subdomain or the `tenant_name` query parameter. */
   defaultTenantName?: string;
@@ -76,7 +80,10 @@ export interface LogoutConfig {
   refreshToken?: string;
   /** Value (max 512 characters) appended as the `state` query parameter to the logout redirect URL. */
   state?: string;
-  /** The tenant custom domain of the user's tenant, if applicable. */
+  /**
+   * The tenant custom domain of the user's tenant, if applicable. This value must come from your application, not from
+   * the incoming request. The SDK doesn't validate it against your Wristband application.
+   */
   tenantCustomDomain?: string;
   /** The name of the user's tenant. */
   tenantName?: string;
@@ -167,11 +174,7 @@ export interface CallbackData extends TokenData {
   returnUrl?: string;
   /** The tenant custom domain of the user's tenant, if any. */
   tenantCustomDomain?: string;
-  /**
-   * The name of the user's tenant, for building login and logout URLs. It comes from the callback request, which passes
-   * through the user's browser, so authorize access with `userinfo.tenantId` (or the access token's tenant claim), not
-   * this.
-   */
+  /** The name of the user's tenant, for building login and logout URLs. */
   tenantName: string;
   /** Claims from the Wristband UserInfo Endpoint. */
   userinfo: UserInfo;

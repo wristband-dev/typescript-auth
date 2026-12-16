@@ -58,8 +58,8 @@ export interface WristbandAuth {
   refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null>;
 
   /**
-   * Returns your application's Login Endpoint URL, from `AuthConfig.loginUrl` or auto-configuration. It may contain the
-   * `{tenant_name}` placeholder, or be a path such as `/auth/login`. Framework integrations use it, for example, to
+   * Returns your application's Login Endpoint URL, from `AuthConfig.loginUrl` or auto-configuration. It is always an
+   * absolute URL, and it may contain the `{tenant_name}` placeholder. Framework integrations use it, for example, to
    * redirect unauthenticated page requests to login.
    *
    * @throws {WristbandError} `sdk_configuration_failed` or `sdk_configuration_invalid` when auto-configuration fails.

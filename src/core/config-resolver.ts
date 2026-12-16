@@ -48,21 +48,10 @@ function isAbsoluteHttpUrl(url: string): boolean {
   }
 }
 
-/** For URLs sent to Wristband (the OAuth redirect URI), which must be absolute. */
+/** These URLs are registered in the Wristband dashboard, so they must be absolute. */
 function assertAbsoluteUrl(configName: string, url: string, createError: (message: string) => Error): void {
   if (!isAbsoluteHttpUrl(url)) {
     throw createError(`The [${configName}] must be an absolute http(s) URL.`);
-  }
-}
-
-/**
- * For URLs the SDK only redirects the browser to, which may also be a path on the app's own origin (`/auth/login`), as
- * in nextjs-auth v5. Protocol-relative values (`//host`) are rejected because they can point at another host.
- */
-function assertUrlOrPath(configName: string, url: string, createError: (message: string) => Error): void {
-  const isPath = url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\');
-  if (!isPath && !isAbsoluteHttpUrl(url)) {
-    throw createError(`The [${configName}] must be an absolute http(s) URL or a path starting with "/".`);
   }
 }
 
@@ -268,7 +257,7 @@ export class ConfigResolver {
       throw new TypeError('The [wristbandApplicationVanityDomain] config must have a value.');
     }
     if (this.authConfig.customApplicationLoginPageUrl) {
-      assertUrlOrPath(
+      assertAbsoluteUrl(
         'customApplicationLoginPageUrl',
         this.authConfig.customApplicationLoginPageUrl,
         (message) => new TypeError(message)
@@ -288,7 +277,7 @@ export class ConfigResolver {
     if (!redirectUri || isBlank(redirectUri)) {
       throw new TypeError('The [redirectUri] config must have a value when auto-configure is disabled.');
     }
-    assertUrlOrPath('loginUrl', loginUrl, (message) => new TypeError(message));
+    assertAbsoluteUrl('loginUrl', loginUrl, (message) => new TypeError(message));
     assertAbsoluteUrl('redirectUri', redirectUri, (message) => new TypeError(message));
     assertPlaceholderPosition('loginUrl', loginUrl);
     assertPlaceholderPosition('redirectUri', redirectUri);
@@ -299,7 +288,7 @@ export class ConfigResolver {
   private validatePartialUrlConfigs(): void {
     const { loginUrl, redirectUri } = this.authConfig;
     if (loginUrl) {
-      assertUrlOrPath('loginUrl', loginUrl, (message) => new TypeError(message));
+      assertAbsoluteUrl('loginUrl', loginUrl, (message) => new TypeError(message));
       assertPlaceholderPosition('loginUrl', loginUrl);
     }
     if (redirectUri) {
@@ -332,13 +321,13 @@ export class ConfigResolver {
       );
     }
     const invalidConfig = (message: string): Error => new WristbandError('sdk_configuration_invalid', message);
-    assertUrlOrPath('loginUrl', loginUrl, invalidConfig);
+    assertAbsoluteUrl('loginUrl', loginUrl, invalidConfig);
     assertAbsoluteUrl('redirectUri', redirectUri, invalidConfig);
     if (!this.authConfig.customApplicationLoginPageUrl && sdkConfig.customApplicationLoginPageUrl) {
-      assertUrlOrPath('customApplicationLoginPageUrl', sdkConfig.customApplicationLoginPageUrl, invalidConfig);
+      assertAbsoluteUrl('customApplicationLoginPageUrl', sdkConfig.customApplicationLoginPageUrl, invalidConfig);
     }
     if (!this.authConfig.loginUrl && sdkConfig.fallbackLoginUrl) {
-      assertUrlOrPath('fallbackLoginUrl', sdkConfig.fallbackLoginUrl, invalidConfig);
+      assertAbsoluteUrl('fallbackLoginUrl', sdkConfig.fallbackLoginUrl, invalidConfig);
     }
     if (this.authConfig.loginUrl || this.authConfig.redirectUri) {
       assertPlaceholderPairing(

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createWristbandAuth, WristbandError } from '../../src';
+import { FetchError } from '../../src/errors';
 import { queryParamConfig, subdomainConfig } from '../helpers/config';
-import { mockWristband, TOKEN_RESPONSE } from '../helpers/mock-wristband';
+import { fetchCallsTo, mockWristband, TOKEN_RESPONSE } from '../helpers/mock-wristband';
 import {
   createNodeRequest,
   createWebRequest,
@@ -211,8 +212,8 @@ describe.each(PLATFORMS)('callback() [%s]', (platform) => {
       expect(error).toMatchObject({ code: 'access_denied', errorDescription: 'Denied' });
     });
 
-    it('throws unexpected_error when the token exchange fails with a non-grant error', async () => {
-      mockWristband({ token: { status: 401, body: { error: 'invalid_client' } } });
+    async function callbackError(options: Parameters<typeof mockWristband>[0]) {
+      const fetchMock = mockWristband(options);
       const auth = createWristbandAuth(queryParamConfig());
       const { callbackRequest } = await loginForCallback(
         auth,
@@ -220,7 +221,60 @@ describe.each(PLATFORMS)('callback() [%s]', (platform) => {
         { url: `${LOGIN_URL}?tenant_name=acme` },
         CALLBACK_URL
       );
-      await expect(runCallback(auth, platform, callbackRequest)).rejects.toMatchObject({ code: 'unexpected_error' });
+      const error: unknown = await runCallback(auth, platform, callbackRequest).catch((e: unknown) => e);
+      return { error, fetchMock };
+    }
+
+    it('throws unexpected_error when the token exchange fails with a non-grant error', async () => {
+      const { error, fetchMock } = await callbackError({ token: { status: 401, body: { error: 'invalid_client' } } });
+
+      expect(error).toBeInstanceOf(WristbandError);
+      expect(error).toMatchObject({
+        name: 'WristbandError',
+        code: 'unexpected_error',
+        message: 'Failed to exchange authorization code for tokens',
+        errorDescription: 'Failed to exchange authorization code for tokens',
+      });
+      const { originalError } = error as WristbandError;
+      expect(originalError).toBeInstanceOf(FetchError);
+      expect((originalError as FetchError).response.status).toBe(401);
+      // A 4xx response is not retried, and userinfo is never called.
+      expect(fetchCallsTo(fetchMock, '/oauth2/token')).toHaveLength(1);
+      expect(fetchCallsTo(fetchMock, '/oauth2/userinfo')).toHaveLength(0);
+    });
+
+    it('throws unexpected_error with the last 5xx response when the token exchange keeps failing', async () => {
+      const { error, fetchMock } = await callbackError({ token: { status: 503 } });
+
+      expect(error).toMatchObject({
+        code: 'unexpected_error',
+        errorDescription: 'Failed to exchange authorization code for tokens',
+      });
+      expect(((error as WristbandError).originalError as FetchError).response.status).toBe(503);
+      expect(fetchCallsTo(fetchMock, '/oauth2/token')).toHaveLength(3);
+    });
+
+    it('throws unexpected_error when the userinfo request fails', async () => {
+      const { error, fetchMock } = await callbackError({ userinfo: { status: 403, body: { error: 'forbidden' } } });
+
+      expect(error).toBeInstanceOf(WristbandError);
+      expect(error).toMatchObject({
+        name: 'WristbandError',
+        code: 'unexpected_error',
+        message: 'Failed to fetch userinfo',
+        errorDescription: 'Failed to fetch userinfo',
+      });
+      const { originalError } = error as WristbandError;
+      expect(originalError).toBeInstanceOf(FetchError);
+      expect((originalError as FetchError).response.status).toBe(403);
+      expect(fetchCallsTo(fetchMock, '/oauth2/userinfo')).toHaveLength(1);
+    });
+
+    it('throws unexpected_error when the userinfo response is missing a required claim', async () => {
+      const { error } = await callbackError({ userinfo: { status: 200, body: { sub: 'user-1' } } });
+
+      expect(error).toMatchObject({ code: 'unexpected_error', errorDescription: 'Failed to fetch userinfo' });
+      expect((error as WristbandError).originalError).toBeInstanceOf(TypeError);
     });
 
     it.each([

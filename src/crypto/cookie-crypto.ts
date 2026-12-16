@@ -56,7 +56,9 @@ async function deriveKey(secret: string): Promise<CryptoKey> {
  */
 export const CookieCrypto = {
   async encrypt(data: object, secret: string): Promise<string> {
-    if (typeof data !== 'object' || Array.isArray(data)) {
+    // The type excludes null, but JavaScript callers can still pass it.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw new CryptoError('ENCRYPTION_FAILED', 'Data must be a plain object');
     }
     validateSecret(secret);

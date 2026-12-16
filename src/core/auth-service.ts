@@ -229,7 +229,11 @@ export class AuthService {
       if (err instanceof InvalidGrantError) {
         return redirectRequired('invalid_grant');
       }
-      throw new WristbandError('unexpected_error', 'Unexpected error', err instanceof Error ? err : undefined);
+      throw new WristbandError(
+        'unexpected_error',
+        'Failed to exchange authorization code for tokens',
+        err instanceof Error ? err : undefined
+      );
     }
 
     let userinfo: UserInfo;

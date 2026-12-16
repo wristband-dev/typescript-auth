@@ -44,15 +44,6 @@ export async function encryptLoginState(loginState: LoginState, secret: string):
     if (error instanceof CryptoError && error.message === 'Data must be JSON-serializable') {
       throw new TypeError('The [customState] value must be JSON-serializable.', { cause: error });
     }
-    // loginStateSecret itself is validated at construction, so this means it was omitted and clientSecret is too short.
-    // Checked here rather than at construction, like nextjs-auth v5, so apps that never call login() (e.g. JWT-only
-    // APIs) keep working with any client secret.
-    if (error instanceof CryptoError && error.code === 'INVALID_SECRET') {
-      throw new TypeError(
-        'The [loginStateSecret] config is required when the [clientSecret] is shorter than 32 characters.',
-        { cause: error }
-      );
-    }
     throw new WristbandError(
       'unexpected_error',
       'Failed to encrypt the login state',

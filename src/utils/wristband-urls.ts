@@ -90,23 +90,19 @@ export function getAppLevelLoginUrl(
   });
 }
 
-// Only used to parse relative URLs; never part of a result.
-const RELATIVE_URL_BASE = 'http://relative.invalid';
-
 /**
- * Sets query params on an absolute URL or on a path such as `/auth/login`, keeping any existing query. A path stays a
- * path, so the browser resolves it against the app's own origin. Params with no value are skipped.
+ * Sets query params on an absolute URL, keeping any existing query. Params with no value are skipped.
  *
  * @internal
  */
 export function withQueryParams(url: string, params: Record<string, string | undefined>): string {
-  const parsed = new URL(url, RELATIVE_URL_BASE);
+  const parsed = new URL(url);
   for (const [name, value] of Object.entries(params)) {
     if (value) {
       parsed.searchParams.set(name, value);
     }
   }
-  return parsed.origin === RELATIVE_URL_BASE ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
+  return parsed.toString();
 }
 
 /**
