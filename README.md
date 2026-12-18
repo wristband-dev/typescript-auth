@@ -80,19 +80,20 @@ Learn more about Wristband's authentication patterns:
     - [Logout Endpoint](#logout-endpoint)
     - [Session Endpoint](#session-endpoint)
     - [Token Endpoint (Optional)](#token-endpoint-optional)
-  - [4) Protect Your API Routes](#4-protect-your-api-routes)
+  - [4) Protect Your Routes](#4-protect-your-routes)
   - [5) Use Your Access Token with APIs](#5-use-your-access-token-with-apis)
 - [Node.js vs. Web Signatures](#nodejs-vs-web-signatures)
 - [Framework Examples](#framework-examples)
 - [Auth Configuration Options](#auth-configuration-options)
   - [createWristbandAuth()](#createwristbandauth)
   - [discoverWristbandAuth()](#discoverwristbandauth)
+  - [Running Behind a Reverse Proxy](#running-behind-a-reverse-proxy)
 - [Auth API](#auth-api)
   - [login()](#login)
   - [callback()](#callback)
   - [logout()](#logout)
   - [refreshTokenIfExpired()](#refreshtokenifexpired)
-  - [getLoginUrl()](#getloginurl)
+  - [getResolvedConfig()](#getresolvedconfig)
 - [Login State Cookies](#login-state-cookies)
 - [Errors](#errors)
 - [Development](#development)
@@ -392,7 +393,7 @@ Wristband frontend SDKs require a Session Endpoint in your backend to verify aut
 > [!WARNING]
 > **Protect This Endpoint**
 >
-> This endpoint must be protected with authentication middleware, which is shown in [4) Protect Your API Routes](#4-protect-your-api-routes).
+> This endpoint must be protected with authentication middleware, which is shown in [4) Protect Your Routes](#4-protect-your-routes).
 
 > [!WARNING]
 > **Don't Cache the Response**
@@ -453,7 +454,7 @@ Some applications require the frontend to make direct API calls to Wristband or 
 > [!WARNING]
 > **Protect This Endpoint**
 >
-> This endpoint must be protected with authentication middleware, which is shown in [4) Protect Your API Routes](#4-protect-your-api-routes).
+> This endpoint must be protected with authentication middleware, which is shown in [4) Protect Your Routes](#4-protect-your-routes).
 
 > [!WARNING]
 > **Don't Cache the Response**
@@ -512,9 +513,9 @@ const userResponse = await fetch('https://<your-wristband-app-vanity_domain>/api
 
 <br>
 
-### 4) Protect Your API Routes
+### 4) Protect Your Routes
 
-#### Session-Based Authentication
+#### Session-Based Authentication for APIs
 
 Once your auth endpoints are set up, protect the routes that require authentication. This SDK doesn't include auth middleware, so write a small one for your framework. It should reject requests without an authenticated session, and refresh the access token when it has expired by calling `refreshTokenIfExpired()`. At minimum, you'll need it for protecting your Session Endpoint (and optionally your Token Endpoint if you created it). Then apply it to all of your protected routes:
 
@@ -621,7 +622,145 @@ export async function helloWorldEndpoint(request: Request): Promise<Response> {
 }
 ```
 
-#### JWT Bearer Token Authentication
+#### Session-Based Authentication for Pages
+
+The middleware above returns a 401, which works for API calls made from your frontend. When the browser loads a page directly, a 401 just shows the user an error. For server-rendered pages, add a second middleware that sends logged-out users to your Login Endpoint instead. After they log in, your Callback Endpoint sends them back to the page.
+
+It does the same checks and token refresh as the API middleware. When the user isn't logged in, it redirects to your Login Endpoint with a `return_url` query parameter. That's the page's path and query, such as `/dashboard?tab=2`.
+
+A logged-out user has no session, so the middleware has no tenant to pass along. The redirect goes to a path, which keeps the user on the same host. With tenant subdomains, your Login Endpoint reads the tenant from that host. Otherwise, the user picks their tenant during login.
+
+> [!NOTE]
+> Redirect to your Login Endpoint rather than calling `login()` from the middleware. Your Login Endpoint keeps any `LoginConfig` you pass there, and `login()` would read the page's own query parameters as login parameters.
+
+**Express (Node.js signature):**
+```typescript
+// src/wristband.ts (continued)
+
+/**
+ * Sends the user to your Login Endpoint, returning them to the current page after login.
+ */
+function redirectToLogin(req, res) {
+  const params = new URLSearchParams({ return_url: req.originalUrl });
+  // Use your Login Endpoint's path. A path keeps the user on the same host, including any tenant subdomain.
+  res.redirect(`/auth/login?${params}`);
+}
+
+/**
+ * Authentication middleware that protects pages.
+ */
+export async function requireWristbandPageAuth(req, res, next) {
+  if (!req.session.isAuthenticated) {
+    return redirectToLogin(req, res);
+  }
+
+  // Refresh tokens are only present when the `offline_access` scope was requested.
+  const { refreshToken, expiresAt } = req.session;
+  if (refreshToken && expiresAt) {
+    try {
+      // Returns null when the access token has not expired yet.
+      const tokenData = await wristbandAuth.refreshTokenIfExpired(refreshToken, expiresAt);
+      if (tokenData) {
+        req.session.accessToken = tokenData.accessToken;
+        req.session.refreshToken = tokenData.refreshToken;
+        req.session.expiresAt = tokenData.expiresAt;
+      }
+    } catch (error) {
+      // The refresh token is no longer valid, so the user must log in again.
+      return redirectToLogin(req, res);
+    }
+  }
+
+  // Save the session on every request. This keeps it alive (rolling session), keeps any refreshed tokens,
+  // and sets the no-cache headers.
+  await req.session.save();
+  next();
+}
+```
+
+```typescript
+// src/routes/protected-routes.ts (continued)
+import { requireWristbandPageAuth } from '../wristband';
+
+...
+
+// Protect any pages that require an authenticated session.
+router.get('/dashboard', requireWristbandPageAuth, (req, res) => {
+  res.send('<h1>Dashboard</h1>');
+});
+```
+
+**Cloudflare Workers (Web signature):**
+```typescript
+// src/wristband.ts (continued)
+
+/**
+ * Sends the user to your Login Endpoint, returning them to the current page after login.
+ */
+function redirectToLogin(request: Request): Response {
+  const { pathname, search } = new URL(request.url);
+  const params = new URLSearchParams({ return_url: `${pathname}${search}` });
+  // Use your Login Endpoint's path. A path keeps the user on the same host, including any tenant subdomain.
+  return new Response(null, { status: 302, headers: { Location: `/auth/login?${params}` } });
+}
+
+/**
+ * Authentication guard that protects pages. Call it at the top of each protected page handler.
+ */
+export async function requireWristbandPageAuth(request: Request): Promise<AuthResult> {
+  const session = await getRequestSession(request);
+  if (!session.isAuthenticated) {
+    return { failureResponse: redirectToLogin(request) };
+  }
+
+  // Refresh tokens are only present when the `offline_access` scope was requested.
+  const { refreshToken, expiresAt } = session;
+  if (refreshToken && expiresAt) {
+    try {
+      // Returns null when the access token has not expired yet.
+      const tokenData = await wristbandAuth.refreshTokenIfExpired(refreshToken, expiresAt);
+      if (tokenData) {
+        session.accessToken = tokenData.accessToken;
+        session.refreshToken = tokenData.refreshToken;
+        session.expiresAt = tokenData.expiresAt;
+      }
+    } catch (error) {
+      // The refresh token is no longer valid, so the user must log in again.
+      return { failureResponse: redirectToLogin(request) };
+    }
+  }
+
+  return { session };
+}
+```
+
+```typescript
+// src/routes/protected.ts (continued)
+import { requireWristbandPageAuth } from '../wristband';
+
+...
+
+// Protect any pages that require an authenticated session.
+export async function dashboardPage(request: Request): Promise<Response> {
+  const { session, failureResponse } = await requireWristbandPageAuth(request);
+  if (failureResponse) {
+    return failureResponse;
+  }
+  const page = new Response('<h1>Dashboard</h1>', { headers: { 'Content-Type': 'text/html' } });
+  return session.saveToResponse(page);
+}
+```
+
+If your app runs behind a reverse proxy, also see [Running Behind a Reverse Proxy](#running-behind-a-reverse-proxy). Pass `return_url` as a path, not a full URL. A full URL built from the request can carry your server's internal host, and the callback drops it. On the Web signature, the Callback Endpoint turns the path into a full URL using the request's host. Without the right proxy config, that's also your server's internal host.
+
+> [!NOTE]
+> **Next.js**
+>
+> Next.js Server Components can't write cookies, so a refreshed token can't be saved from a page. Protect Next.js pages in middleware instead. See [Framework-Specific SDKs](#framework-specific-sdks).
+
+#### JWT Bearer Token Authentication for APIs
+
+Bearer tokens only protect API routes. A browser doesn't send an `Authorization` header when it loads a page, so a page request never carries a Bearer token. Protect pages with session-based authentication instead.
 
 To protect API routes that receive a Wristband access token as a Bearer token, use [@wristband/typescript-jwt](https://github.com/wristband-dev/typescript-jwt). It validates the token's signature and claims. First, create a validator next to your `WristbandAuth` instance:
 
@@ -924,9 +1063,10 @@ Both functions accept an `AuthConfig` object containing the settings required to
 | loginStateSecret | string | No | No | A 32 character (or longer) secret used for encryption and decryption of login state cookies. If not provided, it will default to using the client secret. For enhanced security, it is recommended to provide a value that is unique from the client secret. You can generate a secure secret key at [https://securepassword.dev](https://securepassword.dev/?type=secret_key). |
 | loginUrl | string | Yes | Yes | The URL of your application's login endpoint. This is the endpoint within your application that redirects to Wristband to initialize the login flow. It must be an absolute URL. If you intend to use tenant subdomains in your Login Endpoint URL, then this value must contain the `{tenant_name}` placeholder exactly once, as the leftmost part of the hostname. For example: `https://{tenant_name}.yourapp.io/auth/login`. The SDK uses this value to determine your application's root domain for parsing tenant subdomains (e.g. `yourapp.io`), and to determine a non-tenant-specific Login Endpoint URL by removing the `{tenant_name}` subdomain (e.g. `https://yourapp.io/auth/login`). |
 | redirectUri | string | Yes | Yes | The URI that Wristband will redirect to after authenticating a user. This should point to your application's callback endpoint. It must be an absolute URL. If you intend to use tenant subdomains in your Callback Endpoint URL, then this value must contain the `{tenant_name}` placeholder exactly once, as the leftmost part of the hostname. For example: `https://{tenant_name}.yourapp.io/auth/callback`. The `redirectUri` must contain the `{tenant_name}` placeholder if the `loginUrl` contains it, and must not contain it otherwise. |
+| resolveRequestOrigin | function | No | No | A function that returns the host and protocol the browser used, as `{ host, protocol }`. Use it when your application runs behind a reverse proxy, load balancer or CDN and `trustProxyHeaders` doesn't fit your setup. When set, the SDK reads no `Host`, `X-Forwarded-Host` or `X-Forwarded-Proto` headers. Can't be combined with `trustProxyHeaders`. See [Running Behind a Reverse Proxy](#running-behind-a-reverse-proxy). |
 | scopes | string[] | No | No | The scopes required for authentication. Refer to the [UserInfo API docs](https://docs.wristband.dev/reference/userinfov1) for currently supported scopes. The default value is `[openid, offline_access, email]`. |
 | tokenExpirationBuffer | number | No | No | Buffer time (in seconds) to subtract from the access token's expiration time. This causes the token to be treated as expired before its actual expiration, helping to avoid token expiration during API calls. Defaults to 60 seconds. |
-| trustProxyHeaders | boolean | No | No | Flag indicating whether to trust the `X-Forwarded-Host` header when determining the host of an incoming request. Defaults to `false`. When `false`, the host is read from the `Host` header only. When `true`, the first value of the `X-Forwarded-Host` header is used, falling back to the `Host` header. The host is used to resolve tenant subdomains, to validate return URLs, and to resolve relative redirect URLs in the Web callback. Only enable this when your application runs behind a reverse proxy that sets or overwrites the `X-Forwarded-Host` header. |
+| trustProxyHeaders | boolean | No | No | Flag indicating whether to trust the `X-Forwarded-Host` header when determining the host of an incoming request. Defaults to `false`. When `false`, the host is read from the `Host` header only. When `true`, the first value of the `X-Forwarded-Host` header is used, falling back to the `Host` header. The host is used to resolve tenant subdomains, to validate return URLs, and to resolve relative redirect URLs in the Web callback. Only enable this when your application runs behind a reverse proxy that sets or overwrites the `X-Forwarded-Host` header. Can't be combined with `resolveRequestOrigin`. |
 | wristbandApplicationVanityDomain | string | Yes | No | The vanity domain of the Wristband application. |
 
 <br>
@@ -999,6 +1139,57 @@ try {
   console.error('Auto-configuration failed:', error.message);
 }
 ```
+
+<br>
+
+### Running Behind a Reverse Proxy
+
+> [!NOTE]
+> Most apps don't need `resolveRequestOrigin`. If you aren't behind a proxy, or your proxy keeps the original `Host` header, there's nothing to set. If your proxy always sets `X-Forwarded-Host`, use `trustProxyHeaders`. Use `resolveRequestOrigin` only when neither fits.
+
+The SDK needs the host and protocol the browser used. It uses them to parse tenant subdomains, to validate return URLs, and to resolve relative redirect URLs in the Web callback.
+
+Behind a reverse proxy, load balancer or CDN, your app receives requests with the proxy's internal host. You have three options:
+
+| Setup | Config |
+| ----- | ------ |
+| No proxy, or the proxy keeps the original `Host` header | Nothing to set. The SDK reads the `Host` header. |
+| The proxy always sets or overwrites `X-Forwarded-Host` | `trustProxyHeaders: true` |
+| Any other setup | `resolveRequestOrigin` |
+
+`trustProxyHeaders` has two limits:
+
+- It trusts `X-Forwarded-Host` from any client. If your proxy doesn't overwrite that header, a client can send its own value.
+- It only reads `X-Forwarded-Host` and `X-Forwarded-Proto`. It doesn't support the standard `Forwarded` header or a proxy's own headers.
+
+`resolveRequestOrigin` lets you supply the host and protocol yourself. A common case is reusing what your framework already works out. For example, Express reads proxy headers only from the proxy addresses you list in its `trust proxy` setting:
+
+```ts
+import express from 'express';
+import { createWristbandAuth } from '@wristband/typescript-auth';
+
+const app = express();
+// Only trust proxy headers from your proxy's address.
+app.set('trust proxy', '10.0.0.1');
+
+export const wristbandAuth = createWristbandAuth({
+  clientId: "your-client-id",
+  clientSecret: "your-secret",
+  wristbandApplicationVanityDomain: "auth.yourapp.io",
+  resolveRequestOrigin: (req) => {
+    const expressReq = req as express.Request;
+    // Express's req.host includes the port; req.hostname doesn't.
+    return { host: expressReq.host, protocol: expressReq.protocol };
+  },
+});
+```
+
+The function receives the same request object you pass to `login()`, `callback()` or `logout()`. It's called once per call. It must return:
+
+- `host`: a hostname with an optional port, such as `acme.yourapp.io` or `localhost:3000`.
+- `protocol`: `http` or `https`.
+
+Any other value throws a `TypeError`. Setting both `resolveRequestOrigin` and `trustProxyHeaders: true` throws a `TypeError` when the SDK is created.
 
 <br>
 
@@ -1628,22 +1819,42 @@ It throws a `WristbandError` with code `invalid_refresh_token` when Wristband re
 
 <br>
 
-### getLoginUrl()
+### getResolvedConfig()
 
 ```typescript
 // Definition
-getLoginUrl(): Promise<string>;
+getResolvedConfig(): Promise<ResolvedAuthConfig>;
 // Usage
-const loginUrl = await getLoginUrl();
+const { loginUrl } = await getResolvedConfig();
 ```
 
-Returns your Login Endpoint URL from `loginUrl` or, with auto-configuration, from Wristband. It is always an absolute URL.
+Returns the SDK configuration as the SDK resolved it. It's useful in two cases:
 
-If your application uses tenant subdomains, the URL contains the `{tenant_name}` placeholder. Replace it with the tenant name before redirecting to it:
+- **Debugging:** see the exact values the SDK is using, including the ones auto-configuration fetched from Wristband. For example, log them at startup to confirm your `loginUrl` and `redirectUri`. The result contains no secrets, so it's safe to log.
+- **Your own code that needs config values:** for example, a middleware or framework integration that redirects to your Login Endpoint can read `loginUrl` here, even when it comes from auto-configuration.
 
-```ts
-const loginUrl = (await getLoginUrl()).replace('{tenant_name}', tenantName);
-```
+Values you set manually come back as you set them. With auto-configuration, the auto-configurable values you didn't set come from Wristband. All other values you didn't set come back with their defaults.
+
+It leaves out `clientSecret` and `loginStateSecret`. It also leaves out `resolveRequestOrigin`, since it's a function. The returned object is frozen, so its fields can't be changed. The `scopes` array is a copy, so changing it doesn't affect the SDK.
+
+| ResolvedAuthConfig Field | Type |
+| ------------------------ | ---- |
+| applicationAuthorizationRequestsEnabled | boolean |
+| autoConfigureEnabled | boolean |
+| clientId | string |
+| customApplicationLoginPageUrl | string |
+| dangerouslyDisableSecureCookies | boolean |
+| isApplicationCustomDomainActive | boolean |
+| loginUrl | string |
+| redirectUri | string |
+| scopes | string[] |
+| tokenExpirationBuffer | number |
+| trustProxyHeaders | boolean |
+| wristbandApplicationVanityDomain | string |
+
+See [Auth Configuration Options](#auth-configuration-options) for what each field means.
+
+With auto-configuration, the first call fetches the configuration from Wristband if any auto-configurable value wasn't set manually. It doesn't fetch again if the configuration was already fetched (for example, by `discoverWristbandAuth()`). It throws a `WristbandError` with code `sdk_configuration_failed` or `sdk_configuration_invalid` when auto-configuration fails.
 
 <br>
 

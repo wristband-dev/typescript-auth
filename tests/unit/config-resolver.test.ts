@@ -194,11 +194,34 @@ describe('ConfigResolver', () => {
     });
 
     it('fetches the SDK configuration up front with discoverWristbandAuth()', async () => {
-      const fetchMock = mockWristband();
+      const fetchMock = mockWristband({
+        sdkConfiguration: {
+          status: 200,
+          body: {
+            ...SDK_CONFIGURATION,
+            applicationAuthorizationRequestsEnabled: false,
+            customApplicationLoginPageUrl: 'https://app.example.com/discover',
+            isApplicationCustomDomainActive: true,
+          },
+        },
+      });
       const auth = await discoverWristbandAuth(autoConfig());
       expect(fetchCallsTo(fetchMock, '/sdk-configuration')).toHaveLength(1);
 
-      await expect(auth.getLoginUrl()).resolves.toBe(SDK_CONFIGURATION.loginUrl);
+      await expect(auth.getResolvedConfig()).resolves.toEqual({
+        applicationAuthorizationRequestsEnabled: false,
+        autoConfigureEnabled: true,
+        clientId: CLIENT_ID,
+        customApplicationLoginPageUrl: 'https://app.example.com/discover',
+        dangerouslyDisableSecureCookies: false,
+        isApplicationCustomDomainActive: true,
+        loginUrl: SDK_CONFIGURATION.loginUrl,
+        redirectUri: SDK_CONFIGURATION.redirectUri,
+        scopes: ['openid', 'offline_access', 'email'],
+        tokenExpirationBuffer: 60,
+        trustProxyHeaders: false,
+        wristbandApplicationVanityDomain: VANITY_DOMAIN,
+      });
       expect(fetchCallsTo(fetchMock, '/sdk-configuration')).toHaveLength(1);
     });
 

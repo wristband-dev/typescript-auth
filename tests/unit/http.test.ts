@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { parseCookieHeader } from '../../src/http/cookies';
 import { parseTenantSubdomain } from '../../src/utils/request-url';
 import {
+  directOrigin,
   fromNodeRequest,
   fromWebRequest,
-  getRequestHost,
-  getRequestProtocol,
   isNodeRequest,
   isWebRequest,
+  proxyHeadersOrigin,
 } from '../../src/http/request';
 import { createNodeRequest, createWebRequest } from '../helpers/platform';
 
@@ -56,47 +56,74 @@ describe('Node request adapter', () => {
     const request = fromNodeRequest({ headers: {} });
     expect(request.getQueryParams('a')).toEqual([]);
     expect(request.getConnectionProtocol()).toBe('http');
-    expect(getRequestHost(request, false)).toBe('');
+    expect(directOrigin(request).host).toBe('');
   });
 });
 
 describe('Web request adapter', () => {
   it('falls back to the request URL host when there is no Host header', () => {
     const request = fromWebRequest(new Request('https://app.example.com:8443/cb'));
-    expect(getRequestHost(request, false)).toBe('app.example.com:8443');
-    expect(getRequestProtocol(request)).toBe('https');
+    expect(directOrigin(request)).toEqual({ host: 'app.example.com:8443', protocol: 'https' });
   });
 
   it('prefers the Host header over the request URL', () => {
     const request = fromWebRequest(new Request('http://localhost:3000/cb', { headers: { host: 'app.example.com' } }));
-    expect(getRequestHost(request, false)).toBe('app.example.com');
-    expect(getRequestProtocol(request)).toBe('http');
+    expect(directOrigin(request)).toEqual({ host: 'app.example.com', protocol: 'http' });
   });
 });
 
-describe('getRequestProtocol', () => {
+describe('request protocol', () => {
   it.each([
     ['HTTPS, http', 'https'],
     ['ftp', 'http'],
   ])('uses X-Forwarded-Proto %j when it is http or https', (forwardedProto, expected) => {
     const request = fromWebRequest(new Request('http://a.com/', { headers: { 'x-forwarded-proto': forwardedProto } }));
-    expect(getRequestProtocol(request)).toBe(expected);
+    expect(directOrigin(request).protocol).toBe(expected);
+    expect(proxyHeadersOrigin(request).protocol).toBe(expected);
+  });
+
+  it('falls back to the connection protocol when X-Forwarded-Proto is missing', () => {
+    const request = fromNodeRequest({ url: '/', headers: { host: 'a.com' }, socket: { encrypted: true } } as never);
+    expect(directOrigin(request).protocol).toBe('https');
+    expect(proxyHeadersOrigin(request).protocol).toBe('https');
+  });
+});
+
+describe('request host', () => {
+  const proxied = () =>
+    fromWebRequest(
+      new Request('http://internal:8080/', {
+        headers: { host: 'internal:8080', 'x-forwarded-host': 'acme.app.example.com, proxy.local' },
+      })
+    );
+
+  it('ignores X-Forwarded-Host by default', () => {
+    expect(directOrigin(proxied()).host).toBe('internal:8080');
+  });
+
+  it('uses the first X-Forwarded-Host value when proxy headers are trusted', () => {
+    expect(proxyHeadersOrigin(proxied()).host).toBe('acme.app.example.com');
+  });
+
+  it('falls back to the Host header, then the request URL, when proxy headers are trusted', () => {
+    const withHost = fromNodeRequest({ url: '/', headers: { host: 'app.example.com', 'x-forwarded-host': '' } });
+    expect(proxyHeadersOrigin(withHost).host).toBe('app.example.com');
+    expect(proxyHeadersOrigin(fromWebRequest(new Request('http://localhost:3000/cb'))).host).toBe('localhost:3000');
   });
 });
 
 describe('host resolution edge cases', () => {
   it('uses the HTTP/2 :authority pseudo-header when there is no Host header', () => {
     const request = fromNodeRequest({ url: '/', headers: { ':authority': 'acme.app.example.com' } });
-    expect(getRequestHost(request, false)).toBe('acme.app.example.com');
+    expect(directOrigin(request).host).toBe('acme.app.example.com');
   });
 
   it('falls back to a localhost Web request URL', () => {
-    expect(getRequestHost(fromWebRequest(new Request('http://localhost:3000/cb')), false)).toBe('localhost:3000');
+    expect(directOrigin(fromWebRequest(new Request('http://localhost:3000/cb'))).host).toBe('localhost:3000');
   });
 
   it('matches tenant subdomains case-insensitively', () => {
-    const request = fromNodeRequest({ url: '/', headers: { host: 'ACME.App.Example.COM:8080' } });
-    expect(parseTenantSubdomain(request, 'app.example.com', false)).toBe('acme');
+    expect(parseTenantSubdomain('ACME.App.Example.COM:8080', 'app.example.com')).toBe('acme');
   });
 
   it('stores cookies named like Object.prototype members', () => {

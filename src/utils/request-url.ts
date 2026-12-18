@@ -1,6 +1,6 @@
 import { WristbandError } from '../errors';
-import type { HttpRequest } from '../http/request';
-import { getRequestHost, getRequestProtocol, getSingleQueryParam } from '../http/request';
+import type { HttpRequest, Origin } from '../http/request';
+import { getSingleQueryParam } from '../http/request';
 import { toSafeTenantName } from './tenant-url';
 
 /**
@@ -8,8 +8,7 @@ import { toSafeTenantName } from './tenant-url';
  *
  * @internal
  */
-export function parseTenantSubdomain(request: HttpRequest, rootDomain: string, trustProxyHeaders: boolean): string {
-  const host = getRequestHost(request, trustProxyHeaders);
+export function parseTenantSubdomain(host: string, rootDomain: string): string {
   if (!host) {
     return '';
   }
@@ -25,11 +24,9 @@ export function parseTenantSubdomain(request: HttpRequest, rootDomain: string, t
  *
  * @internal
  */
-export function resolveTenantName(request: HttpRequest, rootDomain: string, trustProxyHeaders: boolean): string {
+export function resolveTenantName(request: HttpRequest, rootDomain: string, origin: Origin): string {
   return toSafeTenantName(
-    rootDomain
-      ? parseTenantSubdomain(request, rootDomain, trustProxyHeaders)
-      : getSingleQueryParam(request, 'tenant_name')
+    rootDomain ? parseTenantSubdomain(origin.host, rootDomain) : getSingleQueryParam(request, 'tenant_name')
   );
 }
 
@@ -39,10 +36,8 @@ export function resolveTenantName(request: HttpRequest, rootDomain: string, trus
  * @throws {TypeError} When the URL is relative and the request origin cannot be determined.
  * @internal
  */
-export function toAbsoluteUrl(request: HttpRequest, url: string, trustProxyHeaders: boolean): string {
-  const host = getRequestHost(request, trustProxyHeaders);
-  const origin = host ? `${getRequestProtocol(request)}://${host}` : undefined;
-  return new URL(url, origin).toString();
+export function toAbsoluteUrl(origin: Origin, url: string): string {
+  return new URL(url, origin.host ? `${origin.protocol}://${origin.host}` : undefined).toString();
 }
 
 /**
@@ -57,16 +52,15 @@ export function toAbsoluteUrl(request: HttpRequest, url: string, trustProxyHeade
  * @internal
  */
 export function validateReturnUrl(
-  request: HttpRequest,
+  origin: Origin,
   returnUrl: string | undefined,
   options: {
     applicationAuthorizationRequestsEnabled: boolean;
     rootDomain: string;
     tenantName: string;
-    trustProxyHeaders: boolean;
   }
 ): string | undefined {
-  const { applicationAuthorizationRequestsEnabled, rootDomain, tenantName, trustProxyHeaders } = options;
+  const { applicationAuthorizationRequestsEnabled, rootDomain, tenantName } = options;
   if (!tenantName) {
     throw new WristbandError('missing_tenant_name', 'Tenant name is required to validate returnUrl');
   }
@@ -74,13 +68,12 @@ export function validateReturnUrl(
     return undefined;
   }
 
-  const host = getRequestHost(request, trustProxyHeaders);
+  const { host, protocol } = origin;
   if (!host) {
     return undefined;
   }
 
   try {
-    const protocol = getRequestProtocol(request);
     // Parsed with URL rather than split on ':' so IPv6 hosts and ports are handled correctly.
     const requestUrl = new URL(`${protocol}://${host}`);
     const url = new URL(returnUrl, requestUrl);

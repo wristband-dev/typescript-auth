@@ -38,9 +38,6 @@ function create(authConfig: AuthConfig): { auth: WristbandAuth; configResolver: 
     authConfig.clientSecret
   );
   const configResolver = new ConfigResolver(authConfig, wristbandService);
-  const auth = new WristbandAuthImpl(
-    new AuthService(configResolver, wristbandService),
-    configResolver.getTrustProxyHeaders()
-  );
+  const auth = new WristbandAuthImpl(new AuthService(configResolver, wristbandService));
   return { auth, configResolver };
 }

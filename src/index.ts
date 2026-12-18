@@ -11,6 +11,8 @@ export type {
   NodeRequest,
   NodeResponse,
   RedirectUrlResolver,
+  RequestOrigin,
+  ResolvedAuthConfig,
   TokenData,
   UserInfo,
   UserInfoRole,

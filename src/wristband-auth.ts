@@ -9,6 +9,7 @@ import type {
   NodeRequest,
   NodeResponse,
   RedirectUrlResolver,
+  ResolvedAuthConfig,
   TokenData,
   WebCallbackResult,
 } from './types';
@@ -58,13 +59,12 @@ export interface WristbandAuth {
   refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null>;
 
   /**
-   * Returns your application's Login Endpoint URL, from `AuthConfig.loginUrl` or auto-configuration. It is always an
-   * absolute URL, and it may contain the `{tenant_name}` placeholder. Framework integrations use it, for example, to
-   * redirect unauthenticated page requests to login.
+   * Returns the SDK configuration as resolved by the SDK, including auto-configured values. It leaves out
+   * `clientSecret` and `loginStateSecret`. The returned object is frozen.
    *
    * @throws {WristbandError} `sdk_configuration_failed` or `sdk_configuration_invalid` when auto-configuration fails.
    */
-  getLoginUrl(): Promise<string>;
+  getResolvedConfig(): Promise<ResolvedAuthConfig>;
 }
 
 type ParsedArgs<T> =
@@ -101,11 +101,9 @@ function parseArgs<T>(methodName: string, first: unknown, second: unknown, third
  */
 export class WristbandAuthImpl implements WristbandAuth {
   private readonly authService: AuthService;
-  private readonly trustProxyHeaders: boolean;
 
-  constructor(authService: AuthService, trustProxyHeaders: boolean) {
+  constructor(authService: AuthService) {
     this.authService = authService;
-    this.trustProxyHeaders = trustProxyHeaders;
   }
 
   login(req: NodeRequest, res: NodeResponse, config?: LoginConfig): Promise<string>;
@@ -165,7 +163,7 @@ export class WristbandAuthImpl implements WristbandAuth {
     return {
       type: 'completed',
       callbackData: result.callbackData,
-      response: createWebRedirectResponse(toAbsoluteUrl(args.request, redirectUrl, this.trustProxyHeaders), setCookies),
+      response: createWebRedirectResponse(toAbsoluteUrl(result.origin, redirectUrl), setCookies),
     };
   }
 
@@ -188,7 +186,7 @@ export class WristbandAuthImpl implements WristbandAuth {
     return this.authService.refreshTokenIfExpired(refreshToken, expiresAt);
   }
 
-  getLoginUrl(): Promise<string> {
-    return this.authService.getLoginUrl();
+  getResolvedConfig(): Promise<ResolvedAuthConfig> {
+    return this.authService.getResolvedConfig();
   }
 }

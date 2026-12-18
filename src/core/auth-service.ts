@@ -1,11 +1,12 @@
 import { FetchError, InvalidGrantError, WristbandError } from '../errors';
-import type { HttpRequest } from '../http/request';
+import type { HttpRequest, Origin } from '../http/request';
 import { getSingleQueryParam } from '../http/request';
 import type {
   CallbackData,
   CallbackFailureReason,
   LoginConfig,
   LogoutConfig,
+  ResolvedAuthConfig,
   TokenData,
   TokenResponse,
   UserInfo,
@@ -45,7 +46,8 @@ export interface AuthRedirect {
 
 /** @internal */
 export type CoreCallbackResult =
-  | { type: 'completed'; callbackData: CallbackData }
+  // The origin is returned so the Web layer builds its redirect from the same origin the callback used.
+  | { type: 'completed'; callbackData: CallbackData; origin: Origin }
   | { type: 'redirect_required'; reason: CallbackFailureReason; redirectUrl: string };
 
 function toTokenData(tokenResponse: TokenResponse, tokenExpirationBuffer: number): TokenData {
@@ -79,12 +81,12 @@ export class AuthService {
     const clientId = this.config.getClientId();
     const redirectUri = await this.config.getRedirectUri();
     const rootDomain = await this.config.getTenantRootDomain();
-    const trustProxyHeaders = this.config.getTrustProxyHeaders();
+    const origin = this.config.getRequestOrigin(request);
     const vanityDomain = this.config.getWristbandApplicationVanityDomain();
 
     // Read and validate all query params up front so duplicates fail before any side effects.
     const tenantCustomDomainParam = getSingleQueryParam(request, 'tenant_custom_domain');
-    const tenantName = resolveTenantName(request, rootDomain, trustProxyHeaders);
+    const tenantName = resolveTenantName(request, rootDomain, origin);
     const loginHint = getSingleQueryParam(request, 'login_hint');
     const idpHint = getSingleQueryParam(request, 'idp_hint');
     // The LoginConfig return URL takes priority. It is validated later, in callback().
@@ -149,7 +151,7 @@ export class AuthService {
     const applicationAuthorizationRequestsEnabled = await this.config.getApplicationAuthorizationRequestsEnabled();
     const loginUrl = await this.config.getLoginUrl();
     const rootDomain = await this.config.getTenantRootDomain();
-    const trustProxyHeaders = this.config.getTrustProxyHeaders();
+    const origin = this.config.getRequestOrigin(request);
 
     // Safety checks: Wristband should never send malformed query params.
     const invalidParam = (name: string): string =>
@@ -180,7 +182,7 @@ export class AuthService {
     }
 
     const tenantCustomDomain = await this.resolveValidTenantCustomDomain(tenantCustomDomainParam);
-    const tenantName = resolveTenantName(request, rootDomain, trustProxyHeaders);
+    const tenantName = resolveTenantName(request, rootDomain, origin);
     if (!tenantName) {
       throw rootDomain
         ? new WristbandError('missing_tenant_subdomain', 'Callback request URL is missing a tenant subdomain')
@@ -242,11 +244,10 @@ export class AuthService {
     } catch (err: unknown) {
       throw new WristbandError('unexpected_error', 'Failed to fetch userinfo', err instanceof Error ? err : undefined);
     }
-    const returnUrl = validateReturnUrl(request, loginState.returnUrl, {
+    const returnUrl = validateReturnUrl(origin, loginState.returnUrl, {
       applicationAuthorizationRequestsEnabled,
       rootDomain,
       tenantName,
-      trustProxyHeaders,
     });
 
     const callbackData: CallbackData = {
@@ -257,7 +258,7 @@ export class AuthService {
       tenantName,
       userinfo,
     };
-    return { type: 'completed', callbackData };
+    return { type: 'completed', callbackData, origin };
   }
 
   async logout(request: HttpRequest, logoutConfig: LogoutConfig = {}): Promise<string> {
@@ -267,10 +268,10 @@ export class AuthService {
 
     const clientId = this.config.getClientId();
     const rootDomain = await this.config.getTenantRootDomain();
-    const trustProxyHeaders = this.config.getTrustProxyHeaders();
+    const origin = this.config.getRequestOrigin(request);
     const vanityDomain = this.config.getWristbandApplicationVanityDomain();
     const tenantCustomDomainParam = getSingleQueryParam(request, 'tenant_custom_domain');
-    const tenantName = resolveTenantName(request, rootDomain, trustProxyHeaders);
+    const tenantName = resolveTenantName(request, rootDomain, origin);
 
     if (logoutConfig.refreshToken) {
       try {
@@ -322,8 +323,22 @@ export class AuthService {
     });
   }
 
-  async getLoginUrl(): Promise<string> {
-    return this.config.getLoginUrl();
+  async getResolvedConfig(): Promise<ResolvedAuthConfig> {
+    // A frozen object with a copy of the scopes, so callers can't change the SDK's internal state.
+    return Object.freeze({
+      applicationAuthorizationRequestsEnabled: await this.config.getApplicationAuthorizationRequestsEnabled(),
+      autoConfigureEnabled: this.config.getAutoConfigureEnabled(),
+      clientId: this.config.getClientId(),
+      customApplicationLoginPageUrl: await this.config.getCustomApplicationLoginPageUrl(),
+      dangerouslyDisableSecureCookies: this.config.getDangerouslyDisableSecureCookies(),
+      isApplicationCustomDomainActive: await this.config.getIsApplicationCustomDomainActive(),
+      loginUrl: await this.config.getLoginUrl(),
+      redirectUri: await this.config.getRedirectUri(),
+      scopes: [...this.config.getScopes()],
+      tokenExpirationBuffer: this.config.getTokenExpirationBuffer(),
+      trustProxyHeaders: this.config.getTrustProxyHeaders(),
+      wristbandApplicationVanityDomain: this.config.getWristbandApplicationVanityDomain(),
+    });
   }
 
   async refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null> {

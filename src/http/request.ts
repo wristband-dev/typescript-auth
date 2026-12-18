@@ -1,4 +1,4 @@
-import type { NodeRequest } from '../types';
+import type { NodeRequest, RequestOrigin } from '../types';
 import { parseCookieHeader } from './cookies';
 
 /**
@@ -7,6 +7,8 @@ import { parseCookieHeader } from './cookies';
  * @internal
  */
 export interface HttpRequest {
+  /** The request object the application passed in, handed to `AuthConfig.resolveRequestOrigin`. */
+  readonly raw: NodeRequest | Request;
   /** All values of a query parameter, in order. */
   getQueryParams(name: string): string[];
   /** A header value. Multiple values are joined with `,`. */
@@ -78,6 +80,7 @@ function getNodeQueryParams(request: NodeRequest, searchParams: URLSearchParams,
 export function fromNodeRequest(request: NodeRequest): HttpRequest {
   const searchParams = new URL(request.url ?? '/', PLACEHOLDER_ORIGIN).searchParams;
   return {
+    raw: request,
     getQueryParams: (name) => getNodeQueryParams(request, searchParams, name),
     getHeader: (name) => {
       const value = request.headers[name.toLowerCase()];
@@ -105,6 +108,7 @@ export function fromWebRequest(request: Request): HttpRequest {
   // A Web Request's url is always absolute.
   const url = new URL(request.url);
   return {
+    raw: request,
     getQueryParams: (name) => url.searchParams.getAll(name),
     getHeader: (name) => request.headers.get(name) ?? undefined,
     getCookies: () => parseCookieHeader(request.headers.get('cookie') ?? undefined),
@@ -128,33 +132,86 @@ export function getSingleQueryParam(request: HttpRequest, name: string, message?
 }
 
 /**
- * Resolves the host the browser used, including any port. Only the `Host` header is used unless `trustProxyHeaders`
- * is enabled, in which case the first `X-Forwarded-Host` value takes precedence. Web runtimes without a `Host` header
- * fall back to the request URL's host. Returns `''` when no host can be determined.
+ * The host the browser used, including any port, and its protocol. `host` is `''` when it can't be determined.
  *
  * @internal
  */
-export function getRequestHost(request: HttpRequest, trustProxyHeaders: boolean): string {
-  if (trustProxyHeaders) {
-    const forwardedHost = request.getHeader('x-forwarded-host')?.split(',')[0]?.trim();
-    if (forwardedHost) {
-      return forwardedHost;
-    }
-  }
-  return request.getHeader('host') || request.getFallbackHost();
+export interface Origin {
+  host: string;
+  protocol: 'http' | 'https';
 }
 
 /**
- * Resolves the protocol the browser used. TLS often terminates at a proxy, so the first `X-Forwarded-Proto` value
- * (`http` or `https` only) takes precedence over the connection protocol. Used only to validate return URLs and to
- * build absolute redirect URLs, never for access-control decisions.
+ * Determines the {@link Origin} of a request. One is chosen per SDK instance, from `resolveRequestOrigin` and
+ * `trustProxyHeaders`.
  *
  * @internal
  */
-export function getRequestProtocol(request: HttpRequest): 'http' | 'https' {
-  const forwardedProto = request.getHeader('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+export type OriginResolver = (request: HttpRequest) => Origin;
+
+/**
+ * Returns the first value of a comma-separated header, trimmed. Each proxy in a chain appends its own value to
+ * headers like `X-Forwarded-Host`, so the first value is the one closest to the browser.
+ *
+ * @returns `undefined` when the header is missing. An empty string when the first value is empty.
+ */
+function getFirstHeaderValue(request: HttpRequest, name: string): string | undefined {
+  return request.getHeader(name)?.split(',')[0]?.trim();
+}
+
+/**
+ * TLS often terminates at a proxy, so the first `X-Forwarded-Proto` value (`http` or `https` only) takes precedence
+ * over the connection protocol. The protocol is only used to validate return URLs and to build absolute redirect
+ * URLs, never for access-control decisions.
+ */
+function getProtocol(request: HttpRequest): 'http' | 'https' {
+  const forwardedProto = getFirstHeaderValue(request, 'x-forwarded-proto')?.toLowerCase();
   if (forwardedProto === 'http' || forwardedProto === 'https') {
     return forwardedProto;
   }
   return request.getConnectionProtocol();
+}
+
+/**
+ * The default. The host comes from the `Host` header; Web runtimes without one fall back to the request URL's host.
+ *
+ * @internal
+ */
+export const directOrigin: OriginResolver = (request) => ({
+  host: request.getHeader('host') || request.getFallbackHost(),
+  protocol: getProtocol(request),
+});
+
+/**
+ * Used when `trustProxyHeaders` is enabled. The first `X-Forwarded-Host` value takes precedence over the `Host` header.
+ *
+ * @internal
+ */
+export const proxyHeadersOrigin: OriginResolver = (request) => ({
+  host: getFirstHeaderValue(request, 'x-forwarded-host') || request.getHeader('host') || request.getFallbackHost(),
+  protocol: getProtocol(request),
+});
+
+// A host is a hostname with an optional port, so it can't contain a path, query, fragment, credentials or whitespace.
+const INVALID_HOST_CHARS = /[\s/?#@\\]/;
+
+/**
+ * Used when `resolveRequestOrigin` is set. Passes the application's own request object to it and validates the result.
+ *
+ * @throws {TypeError} When it returns an invalid host or a protocol other than `http` or `https`.
+ * @internal
+ */
+export function customOrigin(resolveRequestOrigin: (request: NodeRequest | Request) => RequestOrigin): OriginResolver {
+  return (request) => {
+    // Typed as unknown because the application's function can return anything at runtime.
+    const origin: unknown = resolveRequestOrigin(request.raw);
+    const { host, protocol } = (typeof origin === 'object' && origin !== null ? origin : {}) as Partial<RequestOrigin>;
+    if (typeof host !== 'string' || !host || INVALID_HOST_CHARS.test(host)) {
+      throw new TypeError('The [resolveRequestOrigin] config must return a [host] with a hostname and optional port.');
+    }
+    if (protocol !== 'http' && protocol !== 'https') {
+      throw new TypeError('The [resolveRequestOrigin] config must return a [protocol] of "http" or "https".');
+    }
+    return { host, protocol };
+  };
 }

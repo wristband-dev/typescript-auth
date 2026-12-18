@@ -1,4 +1,6 @@
 import { WristbandError } from '../errors';
+import type { HttpRequest, Origin, OriginResolver } from '../http/request';
+import { customOrigin, directOrigin, proxyHeadersOrigin } from '../http/request';
 import type { AuthConfig, SdkConfiguration } from '../types';
 import {
   DEFAULT_SCOPES,
@@ -73,6 +75,7 @@ function assertPlaceholderPosition(configName: 'loginUrl' | 'redirectUri', url: 
 export class ConfigResolver {
   private readonly authConfig: AuthConfig;
   private readonly wristbandService: WristbandService;
+  private readonly originResolver: OriginResolver;
   private sdkConfigPromise: Promise<SdkConfiguration> | null = null;
 
   constructor(authConfig: AuthConfig, wristbandService: WristbandService) {
@@ -84,6 +87,13 @@ export class ConfigResolver {
       this.validatePartialUrlConfigs();
     } else {
       this.validateStrictUrlConfigs();
+    }
+
+    const { resolveRequestOrigin } = authConfig;
+    if (resolveRequestOrigin) {
+      this.originResolver = customOrigin(resolveRequestOrigin);
+    } else {
+      this.originResolver = this.getTrustProxyHeaders() ? proxyHeadersOrigin : directOrigin;
     }
   }
 
@@ -121,6 +131,16 @@ export class ConfigResolver {
 
   getTrustProxyHeaders(): boolean {
     return this.authConfig.trustProxyHeaders ?? false;
+  }
+
+  /**
+   * Returns the host and protocol the browser used, from `resolveRequestOrigin` when set, otherwise from the request
+   * headers.
+   *
+   * @throws {TypeError} When `resolveRequestOrigin` returns an invalid host or protocol.
+   */
+  getRequestOrigin(request: HttpRequest): Origin {
+    return this.originResolver(request);
   }
 
   // ////////////////////////////////////
@@ -265,6 +285,13 @@ export class ConfigResolver {
     }
     if (tokenExpirationBuffer !== undefined && tokenExpirationBuffer < 0) {
       throw new TypeError('The [tokenExpirationBuffer] config must be greater than or equal to 0.');
+    }
+    const { resolveRequestOrigin, trustProxyHeaders } = this.authConfig;
+    if (resolveRequestOrigin !== undefined && typeof resolveRequestOrigin !== 'function') {
+      throw new TypeError('The [resolveRequestOrigin] config must be a function.');
+    }
+    if (resolveRequestOrigin && trustProxyHeaders) {
+      throw new TypeError('The [resolveRequestOrigin] and [trustProxyHeaders] configs cannot be used together.');
     }
   }
 

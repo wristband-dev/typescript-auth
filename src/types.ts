@@ -36,17 +36,55 @@ export interface AuthConfig {
   loginUrl?: string;
   /** The URL of your application's Callback Endpoint. Must contain `{tenant_name}` if and only if `loginUrl` does. */
   redirectUri?: string;
+  /**
+   * Tells the SDK which host and protocol the browser used. Use it when your app runs behind a reverse proxy, load
+   * balancer or CDN and `trustProxyHeaders` doesn't fit your setup.
+   *
+   * The SDK needs the browser's host and protocol to parse tenant subdomains, validate return URLs and build redirect
+   * URLs. Behind a proxy, the request your app receives carries the proxy's internal host instead. `trustProxyHeaders`
+   * solves this by reading `X-Forwarded-Host` from every request, which has two limits:
+   * - It trusts the header from any client. Only use it when your proxy always overwrites that header.
+   * - It only reads `X-Forwarded-Host` and `X-Forwarded-Proto`. Proxies that send the standard `Forwarded` header or
+   *   their own headers aren't supported.
+   *
+   * Use this function instead to supply the values yourself. A common case is reusing what your framework already
+   * determines, such as Express's `req.host` and `req.protocol` with `trust proxy` set to your proxy's addresses.
+   *
+   * It receives the same request object you pass to `login()`, `callback()` or `logout()`. It's called once per call.
+   * When set, the SDK reads no `Host`, `X-Forwarded-Host` or `X-Forwarded-Proto` headers. Can't be combined with
+   * `trustProxyHeaders`.
+   */
+  resolveRequestOrigin?: (request: NodeRequest | Request) => RequestOrigin;
   /** OAuth2 scopes to request. Defaults to `['openid', 'offline_access', 'email']`. */
   scopes?: string[];
   /** Seconds subtracted from the access token's lifetime so it is treated as expired early. Defaults to `60`. */
   tokenExpirationBuffer?: number;
   /**
    * Whether to trust the `X-Forwarded-Host` header when determining the request host. Defaults to `false`. Only
-   * enable this when your application runs behind a reverse proxy that sets or overwrites `X-Forwarded-Host`.
+   * enable this when your application runs behind a reverse proxy that sets or overwrites `X-Forwarded-Host`. Can't be
+   * combined with `resolveRequestOrigin`.
    */
   trustProxyHeaders?: boolean;
   /** The vanity domain of the Wristband application. */
   wristbandApplicationVanityDomain: string;
+}
+
+/**
+ * The SDK configuration as resolved by the SDK, including auto-configured values. It leaves out `clientSecret` and
+ * `loginStateSecret`. Returned by `WristbandAuth.getResolvedConfig()`.
+ */
+export type ResolvedAuthConfig = Readonly<
+  Omit<Required<AuthConfig>, 'clientSecret' | 'loginStateSecret' | 'resolveRequestOrigin'>
+>;
+
+/**
+ * The host and protocol the browser used. Returned by `AuthConfig.resolveRequestOrigin`.
+ */
+export interface RequestOrigin {
+  /** The host, including any port, such as `acme.yourapp.io` or `localhost:3000`. */
+  host: string;
+  /** `http` or `https`. Any other value throws a `TypeError`. */
+  protocol: string;
 }
 
 /**
