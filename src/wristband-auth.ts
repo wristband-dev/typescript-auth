@@ -1,94 +1,192 @@
-import { AuthService } from './auth-service';
-import {
-  AuthConfig,
-  AuthMiddlewareConfig,
-  AuthSession,
-  AuthStrategyResult,
-  CallbackResult,
+import type { AuthService } from './core/auth-service';
+import type { HttpRequest } from './http/request';
+import { fromNodeRequest, fromWebRequest, isNodeRequest, isWebRequest } from './http/request';
+import { createWebRedirectResponse, writeNodeAuthHeaders } from './http/response';
+import type {
   LoginConfig,
   LogoutConfig,
+  NodeCallbackResult,
+  NodeRequest,
+  NodeResponse,
+  RedirectUrlResolver,
+  ResolvedAuthConfig,
   TokenData,
+  WebCallbackResult,
 } from './types';
+import { toAbsoluteUrl } from './utils/request-url';
 
 /**
- * WristbandAuth is a utility interface providing methods for seamless interaction with Wristband
- * for authenticating application users.
+ * Wristband authentication for Node.js and Web Standard runtimes.
+ *
+ * Every request-handling method has a Node signature (`req, res`), which writes cookies and headers to `res` and
+ * returns data, and a Web signature (`request`), which returns a ready-made `Response`.
  */
 export interface WristbandAuth {
   /**
-   * Initiates a login request by constructing a redirect URL to Wristband.
+   * Starts a login by redirecting to the Wristband Authorize Endpoint (or the application-level login page when no
+   * tenant can be resolved and application-level authorization requests are disabled).
    *
-   * @param request - Node IncomingMessage/Express Request or Web Standard Request
-   * @param response - Optional Node ServerResponse/Express Response or Web Standard Response
-   * @param config - Additional configuration for creating an auth request to Wristband
+   * @returns Node: the URL to redirect to. Web: a 302 `Response` with the login state cookie set.
    */
-  login(request: unknown, response?: unknown, config?: LoginConfig): Promise<string>;
+  login(req: NodeRequest, res: NodeResponse, config?: LoginConfig): Promise<string>;
+  login(request: Request, config?: LoginConfig): Promise<Response>;
 
   /**
-   * Receives incoming requests from Wristband with an authorization code.
+   * Completes a login: validates the login state, exchanges the authorization code for tokens, and fetches userinfo.
+   * The login state cookie is cleared on every outcome.
+   *
+   * @param resolveRedirectUrl - Web only: returns where to send the user after a successful login (absolute URL or
+   *   path). It is not called when a redirect to the Login Endpoint is required.
    */
-  callback(request: unknown, response?: unknown): Promise<CallbackResult>;
+  callback(req: NodeRequest, res: NodeResponse): Promise<NodeCallbackResult>;
+  callback<R extends Request>(request: R, resolveRedirectUrl: RedirectUrlResolver<R>): Promise<WebCallbackResult>;
 
   /**
-   * Revokes the user's refresh token and returns a redirect URL to Wristband's Logout Endpoint.
+   * Revokes the refresh token (if provided) and redirects to the Wristband Logout Endpoint.
+   *
+   * @returns Node: the URL to redirect to. Web: a 302 `Response`.
    */
-  logout(request: unknown, response?: unknown, config?: LogoutConfig): Promise<string>;
+  logout(req: NodeRequest, res: NodeResponse, config?: LogoutConfig): Promise<string>;
+  logout(request: Request, config?: LogoutConfig): Promise<Response>;
 
   /**
-   * Checks if the user's access token is expired and refreshes the token, if necessary.
+   * Refreshes the access token if it has expired.
+   *
+   * @param expiresAt - Access token expiration in milliseconds since the Unix epoch.
+   * @returns New token data, or `null` if the access token has not expired.
+   * @throws {WristbandError} `invalid_refresh_token` when the refresh token is rejected, or `unexpected_error`.
    */
   refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null>;
 
   /**
-   * Evaluate SESSION and/or JWT authentication for a request.
+   * Returns the SDK configuration as resolved by the SDK, including auto-configured values. It leaves out
+   * `clientSecret` and `loginStateSecret`. The returned object is frozen.
    *
-   * Framework adapters wrap this (Express middleware, Nest guards). There is no
-   * `createAuthMiddleware` in this package.
-   *
-   * @throws {WristbandError} `session_not_configured` when SESSION strategy is used without a session
+   * @throws {WristbandError} `sdk_configuration_failed` or `sdk_configuration_invalid` when auto-configuration fails.
    */
-  authenticate(request: unknown, config: AuthMiddlewareConfig, session?: AuthSession): Promise<AuthStrategyResult>;
+  getResolvedConfig(): Promise<ResolvedAuthConfig>;
+}
+
+type ParsedArgs<T> =
+  | { platform: 'node'; request: HttpRequest; response: NodeResponse; option: T | undefined }
+  | { platform: 'web'; request: HttpRequest; webRequest: Request; option: T | undefined };
+
+function isNodeResponse(value: unknown): value is NodeResponse {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as NodeResponse).setHeader === 'function' &&
+    typeof (value as NodeResponse).getHeader === 'function'
+  );
 }
 
 /**
- * WristbandAuth implementation. Prefer {@link createWristbandAuth}.
- *
+ * Detects the platform at runtime, since JavaScript callers (and casts) can bypass the overloads.
+ */
+function parseArgs<T>(methodName: string, first: unknown, second: unknown, third: unknown): ParsedArgs<T> {
+  if (isNodeRequest(first)) {
+    if (!isNodeResponse(second)) {
+      throw new TypeError(`${methodName}() requires a Node.js response object when called with a Node.js request`);
+    }
+    return { platform: 'node', request: fromNodeRequest(first), response: second, option: third as T | undefined };
+  }
+  if (isWebRequest(first)) {
+    return { platform: 'web', request: fromWebRequest(first), webRequest: first, option: second as T | undefined };
+  }
+  throw new TypeError('Unsupported request type. Expected a Web Standard Request or a Node.js IncomingMessage.');
+}
+
+/**
  * @internal
  */
 export class WristbandAuthImpl implements WristbandAuth {
-  private authService: AuthService;
+  private readonly authService: AuthService;
 
-  constructor(authConfig: AuthConfig) {
-    this.authService = new AuthService(authConfig);
+  constructor(authService: AuthService) {
+    this.authService = authService;
   }
 
-  private async discover(): Promise<void> {
-    await this.authService.preloadConfig();
+  login(req: NodeRequest, res: NodeResponse, config?: LoginConfig): Promise<string>;
+  login(request: Request, config?: LoginConfig): Promise<Response>;
+  async login(first: unknown, second?: unknown, third?: unknown): Promise<string | Response> {
+    const args = parseArgs<LoginConfig>('login', first, second, third);
+    if (args.platform === 'node') {
+      // Like v5's Pages Router, the no-cache headers are set first, so they are on the response even if login throws.
+      writeNodeAuthHeaders(args.response, []);
+    }
+    const { redirectUrl, setCookies } = await this.authService.login(args.request, args.option);
+    if (args.platform === 'node') {
+      writeNodeAuthHeaders(args.response, setCookies);
+      return redirectUrl;
+    }
+    return createWebRedirectResponse(redirectUrl, setCookies);
   }
 
-  static async createWithDiscovery(authConfig: AuthConfig): Promise<WristbandAuthImpl> {
-    const auth = new WristbandAuthImpl(authConfig);
-    await auth.discover();
-    return auth;
+  callback(req: NodeRequest, res: NodeResponse): Promise<NodeCallbackResult>;
+  callback<R extends Request>(request: R, resolveRedirectUrl: RedirectUrlResolver<R>): Promise<WebCallbackResult>;
+  async callback(first: unknown, second: unknown): Promise<NodeCallbackResult | WebCallbackResult> {
+    const args = parseArgs<RedirectUrlResolver>('callback', first, second, undefined);
+
+    const setCookies: string[] = [];
+
+    if (args.platform === 'node') {
+      // Like v5's Pages Router, the no-cache headers and the login state cookie deletion are written even when the
+      // callback throws, so a failed login doesn't leave a stale cookie behind.
+      try {
+        const result = await this.authService.callback(args.request, setCookies);
+        return result.type === 'completed'
+          ? { type: 'completed', callbackData: result.callbackData }
+          : { type: 'redirect_required', reason: result.reason, redirectUrl: result.redirectUrl };
+      } finally {
+        writeNodeAuthHeaders(args.response, setCookies);
+      }
+    }
+
+    const resolveRedirectUrl = args.option;
+    if (typeof resolveRedirectUrl !== 'function') {
+      throw new TypeError('resolveRedirectUrl must be a function');
+    }
+
+    const result = await this.authService.callback(args.request, setCookies);
+    if (result.type === 'redirect_required') {
+      return {
+        type: 'redirect_required',
+        reason: result.reason,
+        response: createWebRedirectResponse(result.redirectUrl, setCookies),
+      };
+    }
+
+    const redirectUrl = await resolveRedirectUrl(args.webRequest, result.callbackData);
+    if (!redirectUrl || typeof redirectUrl !== 'string') {
+      throw new TypeError('resolveRedirectUrl must return a non-empty URL');
+    }
+    return {
+      type: 'completed',
+      callbackData: result.callbackData,
+      response: createWebRedirectResponse(toAbsoluteUrl(result.origin, redirectUrl), setCookies),
+    };
   }
 
-  login(request: unknown, response?: unknown, config?: LoginConfig): Promise<string> {
-    return this.authService.login(request, response, config);
-  }
-
-  callback(request: unknown, response?: unknown): Promise<CallbackResult> {
-    return this.authService.callback(request, response);
-  }
-
-  logout(request: unknown, response?: unknown, config?: LogoutConfig): Promise<string> {
-    return this.authService.logout(request, response, config);
+  logout(req: NodeRequest, res: NodeResponse, config?: LogoutConfig): Promise<string>;
+  logout(request: Request, config?: LogoutConfig): Promise<Response>;
+  async logout(first: unknown, second?: unknown, third?: unknown): Promise<string | Response> {
+    const args = parseArgs<LogoutConfig>('logout', first, second, third);
+    if (args.platform === 'node') {
+      // Set first, like login, so the no-cache headers are on the response even if logout throws.
+      writeNodeAuthHeaders(args.response, []);
+    }
+    const redirectUrl = await this.authService.logout(args.request, args.option);
+    if (args.platform === 'node') {
+      return redirectUrl;
+    }
+    return createWebRedirectResponse(redirectUrl, []);
   }
 
   refreshTokenIfExpired(refreshToken: string, expiresAt: number): Promise<TokenData | null> {
     return this.authService.refreshTokenIfExpired(refreshToken, expiresAt);
   }
 
-  authenticate(request: unknown, config: AuthMiddlewareConfig, session?: AuthSession): Promise<AuthStrategyResult> {
-    return this.authService.authenticate(request, config, session);
+  getResolvedConfig(): Promise<ResolvedAuthConfig> {
+    return this.authService.getResolvedConfig();
   }
 }

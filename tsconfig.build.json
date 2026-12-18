@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    // The SDK must run on Web runtimes, so Node globals (Buffer, process) are not available to src/.
+    "types": [],
+    "outDir": "./dist"
+  },
+  "include": ["src/**/*.ts"]
+}

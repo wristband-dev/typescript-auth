@@ -1,44 +1,21 @@
-import { WristbandError } from './error';
-import { createWristbandAuth, discoverWristbandAuth } from './factory';
-import type {
+export { WristbandError } from './errors';
+export { createWristbandAuth, discoverWristbandAuth } from './factory';
+export type {
   AuthConfig,
-  AuthFailureReason,
-  AuthMiddlewareConfig,
-  AuthSession,
-  AuthStrategy,
-  AuthStrategyResult,
   CallbackData,
   CallbackFailureReason,
-  CallbackResult,
   CallbackResultType,
   LoginConfig,
   LogoutConfig,
+  NodeCallbackResult,
+  NodeRequest,
+  NodeResponse,
+  RedirectUrlResolver,
+  RequestOrigin,
+  ResolvedAuthConfig,
   TokenData,
   UserInfo,
   UserInfoRole,
+  WebCallbackResult,
 } from './types';
-import { WristbandAuth } from './wristband-auth';
-import { normalizeAuthMiddlewareConfig } from './utils/middleware';
-
-export {
-  createWristbandAuth,
-  discoverWristbandAuth,
-  WristbandError,
-  normalizeAuthMiddlewareConfig,
-  type AuthConfig,
-  type AuthFailureReason,
-  type AuthMiddlewareConfig,
-  type AuthSession,
-  type AuthStrategy,
-  type AuthStrategyResult,
-  type CallbackData,
-  type CallbackFailureReason,
-  type CallbackResult,
-  type CallbackResultType,
-  type LoginConfig,
-  type LogoutConfig,
-  type TokenData,
-  type UserInfo,
-  type UserInfoRole,
-  type WristbandAuth,
-};
+export type { WristbandAuth } from './wristband-auth';
