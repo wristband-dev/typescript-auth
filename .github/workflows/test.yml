@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [22.x, 24.x]
+        node: [22.x, 24.x, 26.x]
     name: Node.js ${{ matrix.node }}
     steps:
       - uses: actions/checkout@v4
