@@ -12,67 +12,48 @@ on:
       - 'README.md'
       - 'LICENSE'
 
+permissions:
+  contents: read
+
 jobs:
   test-node:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     strategy:
       matrix:
-        node: [20.x, 22.x, 24.x]
-    name: Node.js ${{ matrix.node }} Test
+        node: [22.x, 24.x, 26.x]
+    name: Node.js ${{ matrix.node }}
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
+      - run: npm run format:check
       - run: npm run lint
+      - run: npm run test:coverage
       - run: npm run build
-      - run: npm test
+      - name: Smoke test (ESM)
+        run: node tests/runtime/smoke.js
+      - name: Smoke test (CJS)
+        run: node -e "const { createWristbandAuth } = require('./dist/index.cjs'); if (typeof createWristbandAuth !== 'function') process.exit(1);"
+      - name: Verify zero runtime dependencies
+        run: test "$(node -p "Object.keys(require('./package.json').dependencies ?? {}).length")" = "0"
 
-  test-deno:
+  test-runtimes:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    name: Deno Compatibility Test
+    name: Deno and Bun
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Deno
-        uses: denoland/setup-deno@v1
+      - uses: actions/setup-node@v4
         with:
-          deno-version: v1.x
-      - name: Build with Node.js
-        run: |
-          npm ci
-          npm run build
-      - name: Test Deno compatibility
-        run: |
-          cat > deno_test.ts << 'EOF'
-          import { createWristbandAuth } from "./dist/index.esm.js";
-
-          console.log('✅ Deno successfully imported the Wristband Auth SDK');
-
-          try {
-            const wristbandAuth = createWristbandAuth({
-              clientId: 'clientId',
-              clientSecret: 'clientSecret',
-              wristbandApplicationVanityDomain: 'auth.test.io',
-              autoConfigureEnabled: false,
-              loginUrl: 'https://app.test.io/auth/login',
-              redirectUri: 'https://app.test.io/auth/callback',
-            });
-
-            if (!wristbandAuth) {
-              throw new Error('createWristbandAuth returned null/undefined');
-            }
-
-            console.log('✅ Wristband Auth SDK instance created successfully in Deno');
-          } catch (error) {
-            console.error('❌ SDK instantiation failed:', error);
-            Deno.exit(1);
-          }
-          EOF
-
-          deno run deno_test.ts
+          node-version: 22.x
+      - run: npm ci
+      - run: npm run build
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Smoke test (Deno)
+        run: deno run tests/runtime/smoke.js
+      - uses: oven-sh/setup-bun@v2
+      - name: Smoke test (Bun)
+        run: bun tests/runtime/smoke.js
