@@ -35,6 +35,9 @@ Framework-agnostic authentication for multi-tenant TypeScript applications using
 
 ## Overview
 
+> [!NOTE]
+> This SDK is in beta. We don't expect big changes, but small API changes may land before the 1.0 release. Check the release notes when you upgrade.
+
 This SDK provides the core authentication integration with Wristband, including:
 
 - **Login flow** - Redirect to Wristband and handle OAuth callbacks
@@ -94,6 +97,8 @@ Learn more about Wristband's authentication patterns:
   - [logout()](#logout)
   - [refreshTokenIfExpired()](#refreshtokenifexpired)
   - [getResolvedConfig()](#getresolvedconfig)
+- [Session Management](#session-management)
+  - [CSRF Protection](#csrf-protection)
 - [Login State Cookies](#login-state-cookies)
 - [Errors](#errors)
 - [Development](#development)
@@ -517,7 +522,7 @@ const userResponse = await fetch('https://<your-wristband-app-vanity_domain>/api
 
 #### Session-Based Authentication for APIs
 
-Once your auth endpoints are set up, protect the routes that require authentication. This SDK doesn't include auth middleware, so write a small one for your framework. It should reject requests without an authenticated session, and refresh the access token when it has expired by calling `refreshTokenIfExpired()`. At minimum, you'll need it for protecting your Session Endpoint (and optionally your Token Endpoint if you created it). Then apply it to all of your protected routes:
+Once your auth endpoints are set up, protect the routes that require authentication. This SDK doesn't include auth middleware, so write a small one for your framework. It should reject requests without an authenticated session, and refresh the access token when it has expired by calling `refreshTokenIfExpired()`. At minimum, you'll need it for protecting your Session Endpoint (and optionally your Token Endpoint if you created it). Then apply it to all of your protected routes. To add optional CSRF protection, see [CSRF Protection](#csrf-protection).
 
 **Express (Node.js signature):**
 ```typescript
@@ -1855,6 +1860,132 @@ It leaves out `clientSecret` and `loginStateSecret`. It also leaves out `resolve
 See [Auth Configuration Options](#auth-configuration-options) for what each field means.
 
 With auto-configuration, the first call fetches the configuration from Wristband if any auto-configurable value wasn't set manually. It doesn't fetch again if the configuration was already fetched (for example, by `discoverWristbandAuth()`). It throws a `WristbandError` with code `sdk_configuration_failed` or `sdk_configuration_invalid` when auto-configuration fails.
+
+<br>
+
+## Session Management
+
+This SDK doesn't manage sessions. The examples in this README use [@wristband/typescript-session](https://github.com/wristband-dev/typescript-session) for encrypted cookie-based sessions (see [2) Set Up Session Management](#2-set-up-session-management)). Its README covers the full session API.
+
+### CSRF Protection
+
+CSRF (Cross-Site Request Forgery) protection is optional. It checks that a request to a session-protected API came from your own frontend, following the [Synchronizer Token Pattern](https://docs.wristband.dev/docs/csrf-protection-for-backend-servers).
+
+Session cookies use `sameSite: 'Lax'` by default, which is enough in most cases. Turn on CSRF protection if you use `sameSite: 'None'`, or want an extra layer of protection.
+
+When it's on, `@wristband/typescript-session` stores a CSRF token in two places when the session is saved:
+
+- The encrypted session cookie, as `session.csrfToken`.
+- A separate `CSRF-TOKEN` cookie that your frontend's JavaScript can read.
+
+Your frontend copies the token from the `CSRF-TOKEN` cookie into an `X-CSRF-TOKEN` request header. Your API middleware compares the header with `session.csrfToken`, and rejects the request with a 403 when they don't match. Another site can't read your cookies, so it can't send a matching header.
+
+#### Enabling CSRF Protection
+
+Turn it on in your session options:
+
+```typescript
+// src/wristband.ts
+const sessionOptions = {
+  secrets: 'dummyval-b5c1-463a-812c-0d8db87c0ec5', // 32+ character secret
+  maxAge: 3600, // 1 hour in seconds
+  enableCsrfProtection: true,
+};
+```
+
+Then add the check to your API middleware from [Session-Based Authentication for APIs](#session-based-authentication-for-apis), right after the `isAuthenticated` check. Compare the tokens in constant time, so response timing reveals nothing about the session's token.
+
+**Express (Node.js signature):**
+```typescript
+// src/wristband.ts (continued)
+import { timingSafeEqual } from 'node:crypto';
+
+/**
+ * Compares the CSRF header with the session's CSRF token in constant time.
+ */
+function isValidCsrf(headerToken, sessionToken) {
+  if (typeof headerToken !== 'string' || !sessionToken) {
+    return false;
+  }
+  const received = Buffer.from(headerToken);
+  const expected = Buffer.from(sessionToken);
+  return received.length === expected.length && timingSafeEqual(received, expected);
+}
+
+export async function requireWristbandAuth(req, res, next) {
+  if (!req.session.isAuthenticated) {
+    return res.status(401).send();
+  }
+
+  if (sessionOptions.enableCsrfProtection && !isValidCsrf(req.get('X-CSRF-TOKEN'), req.session.csrfToken)) {
+    return res.status(403).send();
+  }
+
+  // ...token refresh and session save, as in Session-Based Authentication for APIs
+}
+```
+
+**Cloudflare Workers (Web signature):**
+```typescript
+// src/wristband.ts (continued)
+const textEncoder = new TextEncoder();
+let csrfCompareKey: Promise<CryptoKey> | undefined;
+
+/**
+ * Compares the CSRF header with the session's CSRF token. Both values are signed with a random key, then the
+ * signatures are compared. Response timing then reveals nothing about the session's token. Uses only Web Crypto,
+ * so it runs on any runtime with Web Standard APIs.
+ */
+async function isValidCsrf(headerToken: string | null, sessionToken: string | undefined): Promise<boolean> {
+  if (!headerToken || !sessionToken) {
+    return false;
+  }
+  // Created on first use: Workers don't allow generating random values at module scope.
+  csrfCompareKey ??= crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) as Promise<CryptoKey>;
+  const key = await csrfCompareKey;
+  const [received, expected] = await Promise.all([
+    crypto.subtle.sign('HMAC', key, textEncoder.encode(headerToken)),
+    crypto.subtle.sign('HMAC', key, textEncoder.encode(sessionToken)),
+  ]);
+  const receivedBytes = new Uint8Array(received);
+  const expectedBytes = new Uint8Array(expected);
+  return receivedBytes.every((byte, i) => byte === expectedBytes[i]);
+}
+
+export async function requireWristbandAuth(request: Request): Promise<AuthResult> {
+  const session = await getRequestSession(request);
+  if (!session.isAuthenticated) {
+    return { failureResponse: new Response(null, { status: 401 }) };
+  }
+
+  if (sessionOptions.enableCsrfProtection && !(await isValidCsrf(request.headers.get('X-CSRF-TOKEN'), session.csrfToken))) {
+    return { failureResponse: new Response(null, { status: 403 }) };
+  }
+
+  // ...token refresh, as in Session-Based Authentication for APIs
+}
+```
+
+> [!NOTE]
+> Only add the check to API middleware. A browser loading a page sends no custom headers, so the middleware from [Session-Based Authentication for Pages](#session-based-authentication-for-pages) must not check CSRF.
+
+#### Frontend Implementation
+
+Send the token on every call to a session-protected API:
+
+```typescript
+// Read the CSRF token from the CSRF cookie.
+const csrfToken = document.cookie
+  .split('; ')
+  .find((row) => row.startsWith('CSRF-TOKEN='))
+  ?.split('=')[1];
+
+fetch('/api/hello-world', {
+  method: 'POST',
+  headers: { 'X-CSRF-TOKEN': csrfToken ?? '' },
+  credentials: 'include',
+});
+```
 
 <br>
 
